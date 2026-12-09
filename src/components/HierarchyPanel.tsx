@@ -149,7 +149,8 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
   const [listeroFilterId, setListeroFilterId] = useState<string>('all');
   const [agenciaFilterId, setAgenciaFilterId] = useState<string>('all');
 
-  const canSelectGlobal =
+  const canSelectGlobal = currentUser.role === 'ROLE_MASTER_ADMIN';
+  const canSelectBancaRoot =
     currentUser.role === 'superbanca' || currentUser.role === 'ROLE_MASTER_ADMIN';
 
   const bancasOptions = useMemo(() => nodes.filter((n) => n.role === 'banca'), [nodes]);
@@ -237,7 +238,7 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
     }
     if (canSelectGlobal) {
       return {
-        level: 'Global / Superbanca',
+        level: 'Global / Red Completa',
         name: 'Toda la Red (Valor Base Predeterminado)',
         isLeaf: false,
       };
@@ -298,8 +299,9 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
     const isTopLevel =
       corpNodeId === 'global' || targetNode?.role === 'superbanca';
 
-    // Cadena de ancestros desde el padre directo hasta Global
+    // Cadena de ancestros desde el padre directo hasta Superbanca (o Global si no hay Superbanca)
     const ancestorChain: (number | null)[] = [];
+    let hasSuperbancaAncestor = targetNode?.role === 'superbanca';
     if (targetNumId !== null) {
       let cursor = targetNode?.parent_id ?? null;
       const visited = new Set<number>();
@@ -307,6 +309,9 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
         visited.add(cursor);
         ancestorChain.push(cursor);
         const pNode = nodes.find((n) => n.id === cursor);
+        if (pNode?.role === 'superbanca') {
+          hasSuperbancaAncestor = true;
+        }
         cursor = pNode?.parent_id ?? null;
       }
       // Incluir superiores visibles en topes que estén arriba de currentUser (para banca/listero)
@@ -327,6 +332,9 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
               : t.nodo_rol === 'superbanca'
               ? 3
               : 4;
+          if (t.nodo_rol === 'superbanca') {
+            hasSuperbancaAncestor = true;
+          }
           externalAncestors.push({id: t.nodo_id, rank});
         }
       }
@@ -334,7 +342,9 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
       for (const ext of externalAncestors) {
         ancestorChain.push(ext.id);
       }
-      ancestorChain.push(null);
+      if (!hasSuperbancaAncestor) {
+        ancestorChain.push(null);
+      }
     }
 
     const findBestNodeRule = (nId: number | null, prodId: number, m: string) => {
@@ -577,7 +587,7 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
           `Regla guardada para ${targetScopeInfo.level}: ${targetScopeInfo.name}.${syncNote}${clampNote}`
         );
       }
-      await Promise.all([loadTopesAndStatus(), onRefresh()]);
+      await Promise.all([loadTopesAndStatus(true), onRefresh()]);
     } catch (err) {
       setTopeError(err instanceof Error ? err.message : 'Error al guardar.');
     } finally {
@@ -638,7 +648,7 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
           `Se guardaron ${res.updated_count} cambio(s) en ${targetScopeInfo.level}: ${targetScopeInfo.name}${syncNote}${clampNote}.`
         );
       }
-      await Promise.all([loadTopesAndStatus(), onRefresh()]);
+      await Promise.all([loadTopesAndStatus(true), onRefresh()]);
     } catch (err) {
       setTopeError(err instanceof Error ? err.message : 'Error al guardar los cambios.');
     } finally {
@@ -659,7 +669,7 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
     try {
       await api.deleteTope(topeId);
       setTopeSuccess('Regla personalizada eliminada: ahora hereda del nivel superior.');
-      await Promise.all([loadTopesAndStatus(), onRefresh()]);
+      await Promise.all([loadTopesAndStatus(true), onRefresh()]);
     } catch (err) {
       setTopeError(err instanceof Error ? err.message : 'No se pudo restablecer la regla.');
     } finally {
@@ -671,10 +681,10 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
     e.preventDefault();
     const pct = Number(quickPorcentaje) || 0;
     const part = Number(quickParticipa) || 0;
-    const max = Number(quickMax) || 500000;
+    const max = quickMax.trim() === '' ? 500000 : Number(quickMax);
     const min = Number(quickMin) || 0;
 
-    if (max <= 0) {
+    if (Number.isNaN(max) || max <= 0) {
       setTopeError('El límite máximo debe ser mayor a 0.');
       return;
     }
@@ -705,7 +715,7 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
             participa: quickParticipa,
             limite_minimo: quickMin,
             venta_fraccion: quickFraccion,
-            monto_maximo: quickMax || '500000',
+            monto_maximo: quickMax.trim() === '' ? '500000' : quickMax,
             limite_tiempo: quickTiempo,
             limite_final: quickFinal,
             limite_terminal: quickTerminal,
@@ -755,7 +765,7 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
           `Configuración masiva aplicada a ${targetScopeInfo.level} (${targetScopeInfo.name}): ${res.updated_count} regla(s) actualizada(s)${syncNote}${clampMsg}.`
         );
       }
-      await Promise.all([loadTopesAndStatus(), onRefresh()]);
+      await Promise.all([loadTopesAndStatus(true), onRefresh()]);
     } catch (err) {
       setTopeError(err instanceof Error ? err.message : 'Error al aplicar configuración rápida.');
     } finally {
@@ -768,10 +778,10 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
   const [cuposStatus, setCuposStatus] = useState<CuposStatusResponse | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(false);
 
-  const loadTopesAndStatus = useCallback(async () => {
+  const loadTopesAndStatus = useCallback(async (forceRefresh = false) => {
     try {
       const [topesRes, statusRes] = await Promise.all([
-        api.getTopes(),
+        api.getTopes(forceRefresh),
         api
           .getCuposStatus({
             date: cupoDate,
@@ -787,7 +797,7 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
   }, [cupoDate, cupoProductFilter]);
 
   useEffect(() => {
-    loadTopesAndStatus();
+    loadTopesAndStatus(false);
   }, [nodes.length, loadTopesAndStatus]);
 
   const refreshStatusOnly = async () => {
@@ -883,7 +893,7 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
       });
       setTopeAnimalNumber('');
       setTopeSuccess('Cupo en cascada guardado correctamente.');
-      await loadTopesAndStatus();
+      await loadTopesAndStatus(true);
     } catch (err) {
       setTopeError(err instanceof Error ? err.message : 'No se pudo guardar el cupo.');
     } finally {
@@ -905,7 +915,7 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
     setTopeSuccess(null);
     try {
       await api.deleteTope(id);
-      await loadTopesAndStatus();
+      await loadTopesAndStatus(true);
     } catch (err) {
       setTopeError(err instanceof Error ? err.message : 'No se pudo eliminar el cupo.');
     }
@@ -930,17 +940,34 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
     });
   }, [nodes, role]);
 
+  const getClampedGameDefaultsForParent = (
+    targetRole: Role,
+    parentNode?: HierarchyNode | null
+  ) => {
+    const base = getDefaultGameTypeConfigForRole(
+      targetRole === 'banca' || targetRole === 'listero' || targetRole === 'agencia'
+        ? targetRole
+        : 'agencia'
+    );
+    if (!parentNode) return base;
+    const pComAni = parentNode.comision_animalitos ?? parentNode.commission_pct;
+    const pCupoAni = parentNode.cupo_animalitos ?? parentNode.max_bet_limit;
+    const pComTri = parentNode.comision_triples ?? parentNode.commission_pct;
+    const pCupoTri = parentNode.cupo_triples ?? parentNode.max_bet_limit;
+    return {
+      comision_animalitos: String(Math.min(Number(base.comision_animalitos), pComAni)),
+      cupo_animalitos: String(Math.max(1, Math.min(Number(base.cupo_animalitos), pCupoAni))),
+      comision_triples: String(Math.min(Number(base.comision_triples), pComTri)),
+      cupo_triples: String(Math.max(1, Math.min(Number(base.cupo_triples), pCupoTri))),
+    };
+  };
+
   const openModalWithRole = (targetRole: Role) => {
     setRole(targetRole);
     const defaultParents = getStrictParentsForRole(targetRole);
-    setParentId(defaultParents[0]?.id ?? 0);
-    setCreateGameConfig(
-      getDefaultGameTypeConfigForRole(
-        targetRole === 'banca' || targetRole === 'listero' || targetRole === 'agencia'
-          ? targetRole
-          : 'agencia'
-      )
-    );
+    const firstParent = defaultParents[0] ?? null;
+    setParentId(firstParent?.id ?? 0);
+    setCreateGameConfig(getClampedGameDefaultsForParent(targetRole, firstParent));
     setCreateFiscal(EMPTY_FISCAL_FORM);
     setError(null);
     setShowCreateModal(true);
@@ -983,7 +1010,7 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
       setUsername('');
       setPassword('');
       setCreateFiscal(EMPTY_FISCAL_FORM);
-      await Promise.all([onRefresh(), loadTopesAndStatus()]);
+      await Promise.all([onRefresh(), loadTopesAndStatus(true)]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error al crear el nivel.');
     } finally {
@@ -1041,7 +1068,7 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
         telefono_contacto: editFiscal.telefono_contacto.trim(),
       });
       setEditNode(null);
-      await Promise.all([onRefresh(), loadTopesAndStatus()]);
+      await Promise.all([onRefresh(), loadTopesAndStatus(true)]);
     } catch (err) {
       setEditError(err instanceof Error ? err.message : 'No se pudo actualizar la cuenta.');
     } finally {
@@ -1638,7 +1665,7 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
               </span>
 
               {/* Selector 1: Banca */}
-              {(canSelectGlobal || currentUser.role === 'banca') && (
+              {(canSelectBancaRoot || currentUser.role === 'banca') && (
                 <div className="flex items-center gap-1">
                   <span className="text-[11px] font-semibold text-slate-300">Banca:</span>
                   <select
@@ -1654,7 +1681,10 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
                     className="rounded-lg border border-white/15 bg-[#0b131b] px-2.5 py-1 text-xs text-white focus:border-emerald-400 focus:outline-none disabled:opacity-80"
                   >
                     {canSelectGlobal && (
-                      <option value="all">Todas (Global / Superbanca)</option>
+                      <option value="all">Todas (Global)</option>
+                    )}
+                    {!canSelectGlobal && currentUser.role === 'superbanca' && (
+                      <option value="all">Mi Superbanca ({currentUser.name})</option>
                     )}
                     {bancasOptions.map((b) => (
                       <option key={b.id} value={String(b.id)}>
@@ -1666,7 +1696,7 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
               )}
 
               {/* Selector 2: Listero */}
-              {(canSelectGlobal || currentUser.role === 'banca' || currentUser.role === 'listero') && (
+              {(canSelectBancaRoot || currentUser.role === 'banca' || currentUser.role === 'listero') && (
                 <div className="flex items-center gap-1">
                   <span className="text-[11px] font-semibold text-slate-300">Listero:</span>
                   <select
@@ -2352,13 +2382,10 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
                       const nextRole = e.target.value as Role;
                       setRole(nextRole);
                       const nextParents = getStrictParentsForRole(nextRole);
-                      setParentId(nextParents[0]?.id ?? 0);
+                      const firstParent = nextParents[0] ?? null;
+                      setParentId(firstParent?.id ?? 0);
                       setCreateGameConfig(
-                        getDefaultGameTypeConfigForRole(
-                          nextRole === 'banca' || nextRole === 'listero' || nextRole === 'agencia'
-                            ? nextRole
-                            : 'agencia'
-                        )
+                        getClampedGameDefaultsForParent(nextRole, firstParent)
                       );
                       setError(null);
                     }}
@@ -2385,7 +2412,15 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
                   <select
                     value={parentId}
                     disabled={validParentsForRole.length === 0}
-                    onChange={(e) => setParentId(Number(e.target.value))}
+                    onChange={(e) => {
+                      const nextParentId = Number(e.target.value);
+                      setParentId(nextParentId);
+                      const nextParent =
+                        validParentsForRole.find((p) => p.id === nextParentId) ?? null;
+                      setCreateGameConfig(
+                        getClampedGameDefaultsForParent(role, nextParent)
+                      );
+                    }}
                     className="mt-1 w-full rounded-lg border border-white/15 bg-[#0b131b] px-3 py-2 text-sm text-white focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-400/25 disabled:bg-white/[0.04] disabled:text-slate-500"
                   >
                     {validParentsForRole.length === 0 ? (

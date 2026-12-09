@@ -71,8 +71,16 @@ export function clearApiStaticCache(keyPrefix?: string): void {
     inFlightRpcMap.clear();
     return;
   }
+  const matchesKey = (k: string) => {
+    if (k.startsWith(keyPrefix)) return true;
+    const sepIdx = k.indexOf(':');
+    return sepIdx !== -1 && k.slice(sepIdx + 1).startsWith(keyPrefix);
+  };
   for (const k of Array.from(staticMemCache.keys())) {
-    if (k.startsWith(keyPrefix)) staticMemCache.delete(k);
+    if (matchesKey(k)) staticMemCache.delete(k);
+  }
+  for (const k of Array.from(inFlightRpcMap.keys())) {
+    if (matchesKey(k)) inFlightRpcMap.delete(k);
   }
 }
 
@@ -259,6 +267,7 @@ export const api = {
       p_telefono_contacto: payload.telefono_contacto ?? null,
     });
     clearApiStaticCache('hierarchy');
+    clearApiStaticCache('topes');
     return res;
   },
 
@@ -297,6 +306,7 @@ export const api = {
       p_telefono_contacto: payload.telefono_contacto === undefined ? null : payload.telefono_contacto,
     });
     clearApiStaticCache('hierarchy');
+    clearApiStaticCache('topes');
     return res;
   },
 
@@ -421,6 +431,7 @@ export const api = {
     });
     invalidateProductCache(res?.product?.id);
     clearApiStaticCache('products_');
+    clearApiStaticCache('topes');
     return res;
   },
 
@@ -463,6 +474,7 @@ export const api = {
     });
     invalidateProductCache(id);
     clearApiStaticCache('products_');
+    clearApiStaticCache('topes');
     return res;
   },
 
@@ -522,6 +534,7 @@ export const api = {
       p_limite_terminal: payload.limite_terminal ?? 0,
     });
     clearApiStaticCache('topes');
+    clearApiStaticCache('hierarchy');
     return res;
   },
 
@@ -558,6 +571,7 @@ export const api = {
       p_cascade_children: payload.cascade_children ?? false,
     });
     clearApiStaticCache('topes');
+    clearApiStaticCache('hierarchy');
     return res;
   },
 
@@ -574,12 +588,14 @@ export const api = {
       p_rows: payload.rows,
     });
     clearApiStaticCache('topes');
+    clearApiStaticCache('hierarchy');
     return res;
   },
 
   deleteTope: async (id: number) => {
     const res = await rpc<{ok: boolean}>('mhplay_delete_tope', {p_id: id});
     clearApiStaticCache('topes');
+    clearApiStaticCache('hierarchy');
     return res;
   },
 
@@ -915,7 +931,7 @@ export const api = {
   masterGetSuperbancas: () =>
     rpc<{superbancas: MasterSuperbanca[]}>('mhplay_master_get_superbancas'),
 
-  masterCreateSuperbanca: (payload: {
+  masterCreateSuperbanca: async (payload: {
     name: string;
     code: string;
     username: string;
@@ -931,8 +947,8 @@ export const api = {
     rif?: string | null;
     direccion_fiscal?: string | null;
     telefono_contacto?: string | null;
-  }) =>
-    rpc<{superbanca: MasterSuperbanca}>('mhplay_master_create_superbanca', {
+  }) => {
+    const res = await rpc<{superbanca: MasterSuperbanca}>('mhplay_master_create_superbanca', {
       p_name: payload.name,
       p_code: payload.code,
       p_username: payload.username,
@@ -948,9 +964,13 @@ export const api = {
       p_rif: payload.rif ?? null,
       p_direccion_fiscal: payload.direccion_fiscal ?? null,
       p_telefono_contacto: payload.telefono_contacto ?? null,
-    }),
+    });
+    clearApiStaticCache('hierarchy');
+    clearApiStaticCache('topes');
+    return res;
+  },
 
-  masterUpdateSuperbanca: (
+  masterUpdateSuperbanca: async (
     usuarioId: number,
     payload: {
       name?: string;
@@ -967,8 +987,8 @@ export const api = {
       direccion_fiscal?: string | null;
       telefono_contacto?: string | null;
     }
-  ) =>
-    rpc<{superbanca: MasterSuperbanca}>('mhplay_master_update_superbanca', {
+  ) => {
+    const res = await rpc<{superbanca: MasterSuperbanca}>('mhplay_master_update_superbanca', {
       p_usuario_id: usuarioId,
       p_name: payload.name ?? null,
       p_credit_limit: payload.credit_limit ?? null,
@@ -983,7 +1003,11 @@ export const api = {
       p_rif: payload.rif === undefined ? null : payload.rif,
       p_direccion_fiscal: payload.direccion_fiscal === undefined ? null : payload.direccion_fiscal,
       p_telefono_contacto: payload.telefono_contacto === undefined ? null : payload.telefono_contacto,
-    }),
+    });
+    clearApiStaticCache('hierarchy');
+    clearApiStaticCache('topes');
+    return res;
+  },
 
   masterGetSuperbancaProducts: (superbancaId?: number) =>
     rpc<MasterSuperbancaProductsResponse>('mhplay_master_get_superbanca_products', {
