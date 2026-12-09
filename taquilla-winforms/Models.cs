@@ -229,8 +229,8 @@ namespace MHplayTaquilla
 
     public class LocalConfig
     {
-        public const string DefaultSupabaseUrl = "https://gfyklenmryccqyfgxqxq.supabase.co";
-        public const string DefaultSupabaseKey = "sb_publishable_rVQ51cVdyeaNUjvikCSutA_R4cv1Nnu";
+        public const string DefaultSupabaseUrl = "https://lvzbizypfunuluawljcv.supabase.co";
+        public const string DefaultSupabaseKey = "sb_publishable_LyD5A3hRvRx5ePhVyXyjCA_7Fn7rpg4";
 
         public string ServerUrl { get; set; }
         public string SupabaseApiKey { get; set; }

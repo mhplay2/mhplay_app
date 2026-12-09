@@ -64,7 +64,49 @@ namespace MHplayTaquilla
             return dict[key].ToString().Trim();
         }
 
-        public static Task<UpdateCheckResult> CheckForUpdateAsync(LocalConfig config)
+        private static string UpdateThrottlePath
+        {
+            get { return Path.Combine(LocalConfig.PersistentAppDir, "last_update_check.txt"); }
+        }
+
+        private static bool ShouldSkipSilentCheck()
+        {
+            try
+            {
+                if (!File.Exists(UpdateThrottlePath)) return false;
+                string raw = (File.ReadAllText(UpdateThrottlePath, Encoding.UTF8) ?? "").Trim();
+                long ticks;
+                if (long.TryParse(raw, out ticks))
+                {
+                    DateTime lastUtc = new DateTime(ticks, DateTimeKind.Utc);
+                    if ((DateTime.UtcNow - lastUtc).TotalHours < 6)
+                    {
+                        return true;
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore throttle read errors
+            }
+            return false;
+        }
+
+        private static void RecordUpdateCheck()
+        {
+            try
+            {
+                string dir = Path.GetDirectoryName(UpdateThrottlePath);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                File.WriteAllText(UpdateThrottlePath, DateTime.UtcNow.Ticks.ToString(), Encoding.UTF8);
+            }
+            catch
+            {
+                // Ignore throttle write errors
+            }
+        }
+
+        public static Task<UpdateCheckResult> CheckForUpdateAsync(LocalConfig config, bool silent = false)
         {
             return Task.Factory.StartNew<UpdateCheckResult>(delegate
             {
@@ -84,6 +126,10 @@ namespace MHplayTaquilla
                 }
 
                 result.SourceConfigured = true;
+                if (silent && ShouldSkipSilentCheck())
+                {
+                    return result;
+                }
                 try
                 {
                     HttpWebRequest req = (HttpWebRequest)WebRequest.Create(AddCacheBuster(manifestUrl));
@@ -124,6 +170,7 @@ namespace MHplayTaquilla
                         Version vCurr = SafeParseVersion(BuildInfo.AppVersion);
                         Version vRemote = SafeParseVersion(latest);
                         result.HasUpdate = vRemote > vCurr && !string.IsNullOrWhiteSpace(installerUrl);
+                        RecordUpdateCheck();
                         return result;
                     }
                 }

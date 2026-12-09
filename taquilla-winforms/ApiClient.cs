@@ -19,6 +19,16 @@ namespace MHplayTaquilla
         private string _authToken;
         private string _deviceId;
 
+        private sealed class CacheEntry
+        {
+            public object Value;
+            public DateTime ExpiresUtc;
+        }
+
+        private readonly Dictionary<string, CacheEntry> _cache = new Dictionary<string, CacheEntry>();
+        private readonly object _cacheLock = new object();
+        private DateTime _staticConfigResolvedUtc = DateTime.MinValue;
+
         public ApiClient(string baseUrl, string supabaseApiKey = null, string deviceId = null)
         {
             _json = new JavaScriptSerializer();
@@ -77,11 +87,77 @@ namespace MHplayTaquilla
 
             _configuredUrl = clean;
             _baseUrl = clean;
+            _staticConfigResolvedUtc = DateTime.MinValue;
+            ClearCache();
         }
 
         public void ClearToken()
         {
             _authToken = null;
+            ClearCache();
+        }
+
+        public void ClearCache()
+        {
+            lock (_cacheLock)
+            {
+                _cache.Clear();
+            }
+        }
+
+        private bool TryGetCached<T>(string key, out T value)
+        {
+            string scopedKey = (_authToken ?? "anon") + "::" + key;
+            lock (_cacheLock)
+            {
+                CacheEntry entry;
+                if (_cache.TryGetValue(scopedKey, out entry) && entry != null && DateTime.UtcNow < entry.ExpiresUtc)
+                {
+                    if (entry.Value is T)
+                    {
+                        value = (T)entry.Value;
+                        return true;
+                    }
+                }
+            }
+            value = default(T);
+            return false;
+        }
+
+        private void SetCached(string key, object value, int ttlSeconds)
+        {
+            if (value == null || ttlSeconds <= 0) return;
+            string scopedKey = (_authToken ?? "anon") + "::" + key;
+            lock (_cacheLock)
+            {
+                _cache[scopedKey] = new CacheEntry
+                {
+                    Value = value,
+                    ExpiresUtc = DateTime.UtcNow.AddSeconds(ttlSeconds)
+                };
+            }
+        }
+
+        public static void ClampDateRangeMax7Days(string rawFrom, string rawTo, out string clampedFrom, out string clampedTo)
+        {
+            DateTime today = DateTime.UtcNow.AddHours(-4).Date;
+            DateTime toDt;
+            if (string.IsNullOrWhiteSpace(rawTo) ||
+                !DateTime.TryParseExact(rawTo.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out toDt))
+            {
+                toDt = today;
+            }
+            DateTime fromDt;
+            if (string.IsNullOrWhiteSpace(rawFrom) ||
+                !DateTime.TryParseExact(rawFrom.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out fromDt))
+            {
+                fromDt = toDt;
+            }
+            if (fromDt > toDt) fromDt = toDt;
+            DateTime minFrom = toDt.AddDays(-6);
+            if (fromDt < minFrom) fromDt = minFrom;
+            clampedFrom = fromDt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            clampedTo = toDt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         }
 
         private class ErrorEnvelope
@@ -159,6 +235,11 @@ namespace MHplayTaquilla
                 {
                     return;
                 }
+                if (_staticConfigResolvedUtc != DateTime.MinValue &&
+                    (DateTime.UtcNow - _staticConfigResolvedUtc).TotalMinutes < 10)
+                {
+                    return;
+                }
 
                 try
                 {
@@ -186,6 +267,7 @@ namespace MHplayTaquilla
                                 {
                                     _supabaseApiKey = cfg.supabasePublishableKey.Trim();
                                 }
+                                _staticConfigResolvedUtc = DateTime.UtcNow;
                                 return;
                             }
                         }
@@ -416,6 +498,7 @@ namespace MHplayTaquilla
                 throw new Exception("Respuesta invalida del servidor al iniciar sesion.");
             }
             _authToken = res.token;
+            ClearCache();
             return res.user;
         }
 
@@ -439,11 +522,18 @@ namespace MHplayTaquilla
             finally
             {
                 _authToken = null;
+                ClearCache();
             }
         }
 
-        public async Task<HierarchyNode> RefreshCurrentUserAsync(int userId)
+        public async Task<HierarchyNode> RefreshCurrentUserAsync(int userId, bool forceRefresh = false)
         {
+            string cacheKey = "hierarchy_user_" + userId;
+            HierarchyNode cached;
+            if (!forceRefresh && TryGetCached(cacheKey, out cached))
+            {
+                return cached;
+            }
             HierarchyEnvelope res = IsSupabaseMode
                 ? await RpcAsync<HierarchyEnvelope>("mhplay_get_hierarchy", null)
                 : await SendAsync<HierarchyEnvelope>("GET", "/api/hierarchy", null);
@@ -452,6 +542,7 @@ namespace MHplayTaquilla
             {
                 if (n != null && n.id == userId)
                 {
+                    SetCached(cacheKey, n, 300);
                     return n;
                 }
             }
@@ -512,29 +603,84 @@ namespace MHplayTaquilla
             return ParseProductsFromRaw(raw);
         }
 
-        public async Task<List<LotteryProduct>> GetProductsLiteAsync()
+        public async Task<List<LotteryProduct>> GetProductsLiteAsync(bool forceRefresh = false)
         {
+            List<LotteryProduct> cached;
+            if (!forceRefresh && TryGetCached("products_lite", out cached))
+            {
+                return cached;
+            }
+            List<LotteryProduct> result = null;
             if (IsSupabaseMode)
             {
                 try
                 {
                     string liteRaw = await RpcRawAsync("mhplay_get_products_lite", null);
-                    return ParseProductsFromRaw(liteRaw);
+                    result = ParseProductsFromRaw(liteRaw);
                 }
                 catch
                 {
                     // Fallback to full RPC if SQL 018 has not been applied yet
                 }
             }
-            return await GetProductsAsync();
+            if (result == null)
+            {
+                result = await GetProductsAsync();
+            }
+            SetCached("products_lite", result, 600);
+            return result;
         }
 
-        public async Task<List<AnimalitoEntry>> GetProductAnimalsAsync(int productId)
+        private static string GetAnimalCachePath(int productId)
+        {
+            return Path.Combine(LocalConfig.PersistentAppDir, "cache", "animals_" + productId + ".json");
+        }
+
+        public async Task<List<AnimalitoEntry>> GetProductAnimalsAsync(int productId, bool forceRefresh = false)
         {
             if (!IsSupabaseMode || productId <= 0)
             {
                 return new List<AnimalitoEntry>();
             }
+            string cacheKey = "animals_" + productId;
+            List<AnimalitoEntry> memCached;
+            if (!forceRefresh && TryGetCached(cacheKey, out memCached))
+            {
+                return memCached;
+            }
+
+            string diskPath = GetAnimalCachePath(productId);
+            if (!forceRefresh && File.Exists(diskPath))
+            {
+                try
+                {
+                    DateTime age = File.GetLastWriteTimeUtc(diskPath);
+                    if ((DateTime.UtcNow - age).TotalHours < 24)
+                    {
+                        string diskRaw = File.ReadAllText(diskPath, Encoding.UTF8);
+                        if (!string.IsNullOrWhiteSpace(diskRaw))
+                        {
+                            object diskObj = _json.DeserializeObject(diskRaw);
+                            var diskDict = diskObj as IDictionary<string, object>;
+                            object diskAnimalsObj = null;
+                            if (diskDict != null && diskDict.TryGetValue("animals", out diskAnimalsObj))
+                            {
+                                List<AnimalitoEntry> parsedDisk = ParseAnimalsEnumerable(diskAnimalsObj);
+                                if (parsedDisk.Count > 0)
+                                {
+                                    SetCached(cacheKey, parsedDisk, 1800);
+                                    return parsedDisk;
+                                }
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                    // Ignore corrupted disk cache and fetch fresh
+                }
+            }
+
             var payload = new Dictionary<string, object>();
             payload["p_product_id"] = productId;
             string raw = await RpcRawAsync("mhplay_get_product_animals", payload);
@@ -543,7 +689,22 @@ namespace MHplayTaquilla
             if (rootDict == null) return new List<AnimalitoEntry>();
             object animalsObj = null;
             if (!rootDict.TryGetValue("animals", out animalsObj)) return new List<AnimalitoEntry>();
-            return ParseAnimalsEnumerable(animalsObj);
+            List<AnimalitoEntry> parsed = ParseAnimalsEnumerable(animalsObj);
+            if (parsed.Count > 0)
+            {
+                SetCached(cacheKey, parsed, 1800);
+                try
+                {
+                    string cacheDir = Path.GetDirectoryName(diskPath);
+                    if (!string.IsNullOrEmpty(cacheDir)) Directory.CreateDirectory(cacheDir);
+                    File.WriteAllText(diskPath, raw, Encoding.UTF8);
+                }
+                catch
+                {
+                    // Best-effort disk cache write
+                }
+            }
+            return parsed;
         }
 
         private List<AnimalitoEntry> ParseAnimalsEnumerable(object animalsObj)
@@ -656,15 +817,21 @@ namespace MHplayTaquilla
             return list;
         }
 
-        public async Task<List<TopeJugada>> GetTopesAsync()
+        public async Task<List<TopeJugada>> GetTopesAsync(bool forceRefresh = false)
         {
             if (!IsSupabaseMode) return new List<TopeJugada>();
+            List<TopeJugada> cached;
+            if (!forceRefresh && TryGetCached("topes", out cached))
+            {
+                return cached;
+            }
             string raw = await RpcRawAsync("mhplay_get_topes", null);
             try
             {
                 TopesListEnvelope res = _json.Deserialize<TopesListEnvelope>(raw);
                 if (res != null && res.topes != null)
                 {
+                    SetCached("topes", res.topes, 300);
                     return res.topes;
                 }
             }
@@ -716,35 +883,60 @@ namespace MHplayTaquilla
                 tj.activo = GetBool(d, "activo", true);
                 list.Add(tj);
             }
+            SetCached("topes", list, 300);
             return list;
         }
 
-        public async Task<Dictionary<string, bool>> GetMyPermissionsAsync()
+        public async Task<Dictionary<string, bool>> GetMyPermissionsAsync(bool forceRefresh = false)
         {
+            Dictionary<string, bool> cached;
+            if (!forceRefresh && TryGetCached("permissions", out cached))
+            {
+                return cached;
+            }
             PermissionsEnvelope res = IsSupabaseMode
                 ? await RpcAsync<PermissionsEnvelope>("mhplay_get_my_permissions", null)
                 : await SendAsync<PermissionsEnvelope>("GET", "/api/auth/permissions", null);
-            return (res != null && res.permissions != null) ? res.permissions : new Dictionary<string, bool>();
+            var perms = (res != null && res.permissions != null) ? res.permissions : new Dictionary<string, bool>();
+            SetCached("permissions", perms, 600);
+            return perms;
         }
 
-        public async Task<List<DrawResult>> GetDrawsAsync(string dateIso)
+        public async Task<List<DrawResult>> GetDrawsAsync(string dateIso, bool forceRefresh = false)
         {
+            string cleanDate = string.IsNullOrWhiteSpace(dateIso) ? "" : dateIso.Trim();
+            string clampedFrom;
+            string clampedTo;
+            ClampDateRangeMax7Days(cleanDate, cleanDate, out clampedFrom, out clampedTo);
+            string cacheKey = "draws_" + clampedFrom + "_" + clampedTo;
+            List<DrawResult> cached;
+            if (!forceRefresh && TryGetCached(cacheKey, out cached))
+            {
+                return cached;
+            }
+
             DrawsEnvelope res;
             if (IsSupabaseMode)
             {
                 var payload = new Dictionary<string, object>();
-                payload["p_date"] = string.IsNullOrWhiteSpace(dateIso) ? "" : dateIso.Trim();
+                payload["p_date"] = cleanDate;
                 payload["p_product_id"] = 0;
+                payload["p_from"] = clampedFrom;
+                payload["p_to"] = clampedTo;
+                payload["p_limit"] = 250;
+                payload["p_offset"] = 0;
                 res = await RpcAsync<DrawsEnvelope>("mhplay_get_draws", payload);
             }
             else
             {
-                string qs = string.IsNullOrWhiteSpace(dateIso)
+                string qs = string.IsNullOrWhiteSpace(cleanDate)
                     ? ""
-                    : "?date=" + Uri.EscapeDataString(dateIso.Trim());
+                    : "?date=" + Uri.EscapeDataString(cleanDate);
                 res = await SendAsync<DrawsEnvelope>("GET", "/api/draws" + qs, null);
             }
-            return (res != null && res.draws != null) ? res.draws : new List<DrawResult>();
+            var draws = (res != null && res.draws != null) ? res.draws : new List<DrawResult>();
+            SetCached(cacheKey, draws, 120);
+            return draws;
         }
 
         public async Task<Ticket> CreateTicketAsync(int agencyId, List<DraftPlay> plays, string currency = null)
@@ -806,17 +998,25 @@ namespace MHplayTaquilla
             return res.ticket;
         }
 
-        public async Task<List<Ticket>> GetTicketsAsync(string status, string fromDate, string toDate, string search)
+        public async Task<List<Ticket>> GetTicketsAsync(string status, string fromDate, string toDate, string search, int limit = 150, int offset = 0)
         {
+            string clampedFrom;
+            string clampedTo;
+            ClampDateRangeMax7Days(fromDate, toDate, out clampedFrom, out clampedTo);
+            int safeLimit = Math.Min(Math.Max(limit, 1), 300);
+            int safeOffset = Math.Max(offset, 0);
+
             TicketsEnvelope res;
             if (IsSupabaseMode)
             {
                 var payload = new Dictionary<string, object>();
                 payload["p_status"] = string.IsNullOrWhiteSpace(status) ? "all" : status;
-                payload["p_from"] = fromDate ?? "";
-                payload["p_to"] = toDate ?? "";
+                payload["p_from"] = clampedFrom;
+                payload["p_to"] = clampedTo;
                 payload["p_agency_id"] = 0;
                 payload["p_search"] = (search ?? "").Trim();
+                payload["p_limit"] = safeLimit;
+                payload["p_offset"] = safeOffset;
                 res = await RpcAsync<TicketsEnvelope>("mhplay_get_tickets", payload);
             }
             else
@@ -824,12 +1024,12 @@ namespace MHplayTaquilla
                 var parts = new List<string>();
                 if (!string.IsNullOrWhiteSpace(status))
                     parts.Add("status=" + Uri.EscapeDataString(status));
-                if (!string.IsNullOrWhiteSpace(fromDate))
-                    parts.Add("from=" + Uri.EscapeDataString(fromDate));
-                if (!string.IsNullOrWhiteSpace(toDate))
-                    parts.Add("to=" + Uri.EscapeDataString(toDate));
+                parts.Add("from=" + Uri.EscapeDataString(clampedFrom));
+                parts.Add("to=" + Uri.EscapeDataString(clampedTo));
                 if (!string.IsNullOrWhiteSpace(search))
                     parts.Add("search=" + Uri.EscapeDataString(search.Trim()));
+                parts.Add("limit=" + safeLimit.ToString(CultureInfo.InvariantCulture));
+                parts.Add("offset=" + safeOffset.ToString(CultureInfo.InvariantCulture));
 
                 string suffix = parts.Count > 0 ? "?" + string.Join("&", parts.ToArray()) : "";
                 res = await SendAsync<TicketsEnvelope>("GET", "/api/tickets" + suffix, null);
@@ -904,19 +1104,27 @@ namespace MHplayTaquilla
 
         public async Task<SalesReportResponse> GetReportsAsync(string fromDate, string toDate)
         {
+            string clampedFrom;
+            string clampedTo;
+            ClampDateRangeMax7Days(fromDate, toDate, out clampedFrom, out clampedTo);
             if (IsSupabaseMode)
             {
                 var payload = new Dictionary<string, object>();
-                payload["p_from"] = fromDate ?? "";
-                payload["p_to"] = toDate ?? "";
+                payload["p_from"] = clampedFrom;
+                payload["p_to"] = clampedTo;
                 return await RpcAsync<SalesReportResponse>("mhplay_get_reports", payload);
             }
-            string path = "/api/reports?from=" + Uri.EscapeDataString(fromDate) + "&to=" + Uri.EscapeDataString(toDate);
+            string path = "/api/reports?from=" + Uri.EscapeDataString(clampedFrom) + "&to=" + Uri.EscapeDataString(clampedTo);
             return await SendAsync<SalesReportResponse>("GET", path, null);
         }
 
-        public async Task<ServerPrinterSettings> GetPrinterSettingsAsync()
+        public async Task<ServerPrinterSettings> GetPrinterSettingsAsync(bool forceRefresh = false)
         {
+            ServerPrinterSettings cached;
+            if (!forceRefresh && TryGetCached("printer_settings", out cached))
+            {
+                return cached;
+            }
             string raw = IsSupabaseMode
                 ? await RpcRawAsync("mhplay_get_printer_settings", null)
                 : await SendRawAsync("GET", "/api/settings/printer", null);
@@ -925,6 +1133,7 @@ namespace MHplayTaquilla
                 PrinterEnvelope res = _json.Deserialize<PrinterEnvelope>(raw);
                 if (res != null && res.settings != null)
                 {
+                    SetCached("printer_settings", res.settings, 900);
                     return res.settings;
                 }
             }
@@ -959,6 +1168,7 @@ namespace MHplayTaquilla
                 settings.show_qr = GetInt(sDict, "show_qr", 1);
                 settings.copies = Math.Max(1, GetInt(sDict, "copies", 1));
             }
+            SetCached("printer_settings", settings, 900);
             return settings;
         }
 
@@ -989,7 +1199,9 @@ namespace MHplayTaquilla
                 payload["copies"] = s.copies;
                 res = await SendAsync<PrinterEnvelope>("PUT", "/api/settings/printer", payload);
             }
-            return (res != null && res.settings != null) ? res.settings : s;
+            ServerPrinterSettings saved = (res != null && res.settings != null) ? res.settings : s;
+            SetCached("printer_settings", saved, 900);
+            return saved;
         }
     }
 }

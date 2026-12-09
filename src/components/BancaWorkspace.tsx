@@ -670,6 +670,7 @@ export const BancaWorkspace: React.FC<BancaWorkspaceProps> = ({
                 <TicketsAndReportsPanel
                   mode="banca"
                   currentUser={currentUser}
+                  nodes={nodes}
                   section={reportSection}
                   onSectionChange={(sec) => navigateToView('reportes', sec)}
                   products={products}

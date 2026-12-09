@@ -104,7 +104,7 @@ export const MasterAdminWorkspace: React.FC<MasterAdminWorkspaceProps> = ({
   const [autoSyncIntervalMin, setAutoSyncIntervalMin] = useState<number>(() => {
     try {
       const saved = Number(window.localStorage.getItem('mhplay_master_autosync_interval_min') || '5');
-      return [1, 2, 3, 5, 10].includes(saved) ? saved : 5;
+      return [5, 10, 15, 30].includes(saved) ? saved : 5;
     } catch {
       return 5;
     }
@@ -127,7 +127,7 @@ export const MasterAdminWorkspace: React.FC<MasterAdminWorkspaceProps> = ({
   }, []);
 
   const updateAutoSyncIntervalMin = useCallback((mins: number) => {
-    const clean = [1, 2, 3, 5, 10].includes(mins) ? mins : 5;
+    const clean = [5, 10, 15, 30].includes(mins) ? mins : 5;
     setAutoSyncIntervalMin(clean);
     try {
       window.localStorage.setItem('mhplay_master_autosync_interval_min', String(clean));
@@ -303,7 +303,7 @@ export const MasterAdminWorkspace: React.FC<MasterAdminWorkspaceProps> = ({
     const initialTimer = window.setTimeout(runIfActive, 5000);
     const intervalTimer = window.setInterval(
       runIfActive,
-      Math.max(1, autoSyncIntervalMin) * 60_000
+      Math.max(5, autoSyncIntervalMin) * 60_000
     );
     return () => {
       window.clearTimeout(initialTimer);

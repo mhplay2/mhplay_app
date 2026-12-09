@@ -4,7 +4,7 @@ import {BancaWorkspace} from './components/BancaWorkspace';
 import {MasterAdminWorkspace} from './components/MasterAdminWorkspace';
 import {SuperbancaMaestraWorkspace} from './components/SuperbancaMaestraWorkspace';
 import {ThermalReceipt} from './components/ThermalReceipt';
-import {api, SchemaNotMigratedError, setAuthToken} from './lib/api';
+import {api, clearApiStaticCache, SchemaNotMigratedError, setAuthToken} from './lib/api';
 import {
   DEFAULT_EFFECTIVE_PERMISSIONS,
   type EffectivePermissions,
@@ -62,18 +62,18 @@ export default function BancaApp() {
     checkAuthStatus();
   }, [checkAuthStatus]);
 
-  const loadWorkspaceData = useCallback(async () => {
-    if (workspaceInFlightRef.current) {
+  const loadWorkspaceData = useCallback(async (forceRefresh = false) => {
+    if (!forceRefresh && workspaceInFlightRef.current) {
       return workspaceInFlightRef.current;
     }
 
     const run = (async () => {
       setWorkspaceError(null);
       const [hResult, pResult, prResult, permResult] = await Promise.allSettled([
-        api.getHierarchy(),
-        api.getProductsLite(),
-        api.getPrinterSettings(),
-        api.getMyPermissions(),
+        api.getHierarchy(forceRefresh),
+        api.getProductsLite(forceRefresh),
+        api.getPrinterSettings(forceRefresh),
+        api.getMyPermissions(forceRefresh),
       ]);
 
       const errors: string[] = [];
@@ -153,6 +153,7 @@ export default function BancaApp() {
       // Ignore network errors on logout
     }
     setAuthToken(null);
+    clearApiStaticCache();
     setCurrentUser(null);
     setPermissions(DEFAULT_EFFECTIVE_PERMISSIONS);
     setNodes([]);
@@ -220,7 +221,7 @@ export default function BancaApp() {
           currentUser={currentUser}
           nodes={nodes}
           products={products}
-          onRefreshWorkspace={loadWorkspaceData}
+          onRefreshWorkspace={() => loadWorkspaceData(true)}
           onLogout={handleLogout}
         />
       ) : currentUser.role === 'ROLE_SUPERBANCA_MAESTRA' ? (
@@ -236,7 +237,7 @@ export default function BancaApp() {
           products={products}
           printerSettings={printerSettings}
           refreshSignal={refreshSignal}
-          onRefreshWorkspace={loadWorkspaceData}
+          onRefreshWorkspace={() => loadWorkspaceData(true)}
           onBumpRefresh={bumpRefresh}
           onPrintTicket={handlePrintTicket}
           onLogout={handleLogout}

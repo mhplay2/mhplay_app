@@ -75,6 +75,20 @@ function offsetCaracasDateISO(daysBack: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
+function clampResultsRangeMax7Days(fromIso: string, toIso: string): {from: string; to: string} {
+  const today = getCaracasTodayISO();
+  const safeTo = /^\d{4}-\d{2}-\d{2}$/.test(toIso) ? toIso : today;
+  const safeFrom = /^\d{4}-\d{2}-\d{2}$/.test(fromIso) ? fromIso : safeTo;
+  const normFrom = safeFrom <= safeTo ? safeFrom : safeTo;
+  const endMs = Date.parse(`${safeTo}T00:00:00Z`);
+  const startMs = Date.parse(`${normFrom}T00:00:00Z`);
+  if (!Number.isFinite(endMs) || !Number.isFinite(startMs)) return {from: safeTo, to: safeTo};
+  const minStart = endMs - 6 * 86_400_000;
+  return startMs < minStart
+    ? {from: new Date(minStart).toISOString().slice(0, 10), to: safeTo}
+    : {from: normFrom, to: safeTo};
+}
+
 function parseMappingText(raw: string): Record<string, string> {
   const trimmed = raw.trim();
   if (!trimmed) return {};
@@ -171,10 +185,12 @@ export const MasterPremiacionApiModule: React.FC<MasterPremiacionApiModuleProps>
   const loadResults = useCallback(async () => {
     setLoadingResults(true);
     try {
+      const clamped = clampResultsRangeMax7Days(resultsFromDate, resultsToDate);
       const res = await api.masterGetSorteoResults({
-        from: resultsFromDate,
-        to: resultsToDate,
+        from: clamped.from,
+        to: clamped.to,
         product_id: resultsProdFilter,
+        limit: 250,
       });
       setResults(res.results || []);
     } catch (err) {
@@ -211,7 +227,8 @@ export const MasterPremiacionApiModule: React.FC<MasterPremiacionApiModuleProps>
   }, [loadProviders, autoSyncController.refreshToken]);
 
   const applyResultsPreset = (daysBack: number) => {
-    setResultsFromDate(offsetCaracasDateISO(daysBack));
+    const safeDays = Math.min(Math.max(daysBack, 0), 6);
+    setResultsFromDate(offsetCaracasDateISO(safeDays));
     setResultsToDate(getCaracasTodayISO());
   };
 
@@ -578,11 +595,10 @@ export const MasterPremiacionApiModule: React.FC<MasterPremiacionApiModuleProps>
                 onChange={(e) => autoSyncController.setIntervalMin(Number(e.target.value) || 5)}
                 className="rounded-lg border border-white/15 bg-[#0b131b] px-2.5 py-1 font-mono text-xs text-white focus:border-emerald-400 focus:outline-none"
               >
-                <option value={1}>Cada 1 min</option>
-                <option value={2}>Cada 2 min</option>
-                <option value={3}>Cada 3 min</option>
                 <option value={5}>Cada 5 min</option>
                 <option value={10}>Cada 10 min</option>
+                <option value={15}>Cada 15 min</option>
+                <option value={30}>Cada 30 min</option>
               </select>
             </label>
 
@@ -812,30 +828,38 @@ export const MasterPremiacionApiModule: React.FC<MasterPremiacionApiModuleProps>
               </button>
               <button
                 type="button"
+                onClick={() => applyResultsPreset(2)}
+                className="rounded px-2 py-1 text-[11px] font-semibold text-slate-300 hover:bg-white/10 hover:text-white whitespace-nowrap shrink-0"
+              >
+                3 días
+              </button>
+              <button
+                type="button"
                 onClick={() => applyResultsPreset(6)}
                 className="rounded px-2 py-1 text-[11px] font-semibold text-slate-300 hover:bg-white/10 hover:text-white whitespace-nowrap shrink-0"
               >
                 7 días
               </button>
-              <button
-                type="button"
-                onClick={() => applyResultsPreset(14)}
-                className="rounded px-2 py-1 text-[11px] font-semibold text-slate-300 hover:bg-white/10 hover:text-white whitespace-nowrap shrink-0"
-              >
-                15 días
-              </button>
             </div>
             <input
               type="date"
               value={resultsFromDate}
-              onChange={(e) => setResultsFromDate(e.target.value)}
+              onChange={(e) => {
+                const clamped = clampResultsRangeMax7Days(e.target.value, resultsToDate);
+                setResultsFromDate(clamped.from);
+                setResultsToDate(clamped.to);
+              }}
               className="rounded-lg border border-white/15 bg-[#0b131b] px-2.5 py-1 font-mono text-xs text-white focus:border-emerald-400 focus:outline-none"
             />
             <span className="text-xs text-slate-400">a</span>
             <input
               type="date"
               value={resultsToDate}
-              onChange={(e) => setResultsToDate(e.target.value)}
+              onChange={(e) => {
+                const clamped = clampResultsRangeMax7Days(resultsFromDate, e.target.value);
+                setResultsFromDate(clamped.from);
+                setResultsToDate(clamped.to);
+              }}
               className="rounded-lg border border-white/15 bg-[#0b131b] px-2.5 py-1 font-mono text-xs text-white focus:border-emerald-400 focus:outline-none"
             />
             <select

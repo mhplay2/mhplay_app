@@ -2454,33 +2454,33 @@ namespace MHplayTaquilla
             _suppressDrawEvents = false;
         }
 
-        private async Task<HierarchyNode> SafeRefreshUserAsync()
+        private async Task<HierarchyNode> SafeRefreshUserAsync(bool forceRefresh = false)
         {
-            try { return await _api.RefreshCurrentUserAsync(_user.id); }
+            try { return await _api.RefreshCurrentUserAsync(_user.id, forceRefresh); }
             catch { return null; }
         }
 
-        private async Task<List<TopeJugada>> SafeGetTopesAsync()
+        private async Task<List<TopeJugada>> SafeGetTopesAsync(bool forceRefresh = false)
         {
-            try { return await _api.GetTopesAsync(); }
+            try { return await _api.GetTopesAsync(forceRefresh); }
             catch { return new List<TopeJugada>(); }
         }
 
-        private async Task<ServerPrinterSettings> SafeGetPrinterSettingsAsync()
+        private async Task<ServerPrinterSettings> SafeGetPrinterSettingsAsync(bool forceRefresh = false)
         {
-            try { return await _api.GetPrinterSettingsAsync(); }
+            try { return await _api.GetPrinterSettingsAsync(forceRefresh); }
             catch { return new ServerPrinterSettings(); }
         }
 
-        private async Task<Dictionary<string, bool>> SafeGetPermissionsAsync()
+        private async Task<Dictionary<string, bool>> SafeGetPermissionsAsync(bool forceRefresh = false)
         {
-            try { return await _api.GetMyPermissionsAsync(); }
+            try { return await _api.GetMyPermissionsAsync(forceRefresh); }
             catch { return null; }
         }
 
-        private async Task<List<DrawResult>> SafeGetDrawsAsync(string dateIso)
+        private async Task<List<DrawResult>> SafeGetDrawsAsync(string dateIso, bool forceRefresh = false)
         {
-            try { return await _api.GetDrawsAsync(dateIso); }
+            try { return await _api.GetDrawsAsync(dateIso, forceRefresh); }
             catch { return new List<DrawResult>(); }
         }
 
@@ -2535,7 +2535,7 @@ namespace MHplayTaquilla
             }
         }
 
-        private async Task LoadInitialDataAsync()
+        private async Task LoadInitialDataAsync(bool forceRefresh = false)
         {
             try
             {
@@ -2549,12 +2549,12 @@ namespace MHplayTaquilla
 
                 string dateIso = _dtpPosDate.Value.ToString("yyyy-MM-dd");
 
-                Task<HierarchyNode> userTask = SafeRefreshUserAsync();
-                Task<List<LotteryProduct>> prodsTask = _api.GetProductsLiteAsync();
-                Task<List<TopeJugada>> topesTask = SafeGetTopesAsync();
-                Task<ServerPrinterSettings> printerTask = SafeGetPrinterSettingsAsync();
-                Task<Dictionary<string, bool>> permsTask = SafeGetPermissionsAsync();
-                Task<List<DrawResult>> drawsTask = SafeGetDrawsAsync(dateIso);
+                Task<HierarchyNode> userTask = SafeRefreshUserAsync(forceRefresh);
+                Task<List<LotteryProduct>> prodsTask = _api.GetProductsLiteAsync(forceRefresh);
+                Task<List<TopeJugada>> topesTask = SafeGetTopesAsync(forceRefresh);
+                Task<ServerPrinterSettings> printerTask = SafeGetPrinterSettingsAsync(forceRefresh);
+                Task<Dictionary<string, bool>> permsTask = SafeGetPermissionsAsync(forceRefresh);
+                Task<List<DrawResult>> drawsTask = SafeGetDrawsAsync(dateIso, forceRefresh);
 
                 await Task.WhenAll(userTask, prodsTask, topesTask, printerTask, permsTask, drawsTask);
                 if (IsDisposed) return;
@@ -2614,7 +2614,7 @@ namespace MHplayTaquilla
             }
             try
             {
-                await LoadInitialDataAsync();
+                await LoadInitialDataAsync(true);
                 if (_lblPosFeedback != null)
                 {
                     _lblPosFeedback.ForeColor = Theme.EmeraldText;
@@ -4665,8 +4665,16 @@ namespace MHplayTaquilla
         {
             try
             {
-                string fromIso = _dtpRepFrom.Value.ToString("yyyy-MM-dd");
-                string toIso = _dtpRepTo.Value.ToString("yyyy-MM-dd");
+                string rawFrom = _dtpRepFrom.Value.ToString("yyyy-MM-dd");
+                string rawTo = _dtpRepTo.Value.ToString("yyyy-MM-dd");
+                string fromIso;
+                string toIso;
+                ApiClient.ClampDateRangeMax7Days(rawFrom, rawTo, out fromIso, out toIso);
+                if (fromIso != rawFrom || toIso != rawTo)
+                {
+                    _dtpRepFrom.Value = DateTime.ParseExact(fromIso, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+                    _dtpRepTo.Value = DateTime.ParseExact(toIso, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+                }
                 string statusRaw = (_cmbStatus.SelectedItem != null) ? _cmbStatus.SelectedItem.ToString() : "vendidos|Todos";
                 string statusCode = statusRaw.Split('|')[0];
 
@@ -4680,7 +4688,7 @@ namespace MHplayTaquilla
                     _lblKpiNeto.Text = FormatHelpers.FormatMoney(rep.summary.net_profit, "Bs.");
                 }
 
-                _loadedTickets = await _api.GetTicketsAsync(statusCode, fromIso, toIso, _txtTicketSearch.Text);
+                _loadedTickets = await _api.GetTicketsAsync(statusCode, fromIso, toIso, _txtTicketSearch.Text, 150, 0);
                 _gridTickets.Rows.Clear();
                 foreach (Ticket t in _loadedTickets)
                 {
@@ -5167,7 +5175,7 @@ namespace MHplayTaquilla
 
             try
             {
-                UpdateCheckResult check = await UpdateChecker.CheckForUpdateAsync(_config);
+                UpdateCheckResult check = await UpdateChecker.CheckForUpdateAsync(_config, silent);
                 if (IsDisposed) return;
 
                 if (!check.SourceConfigured)

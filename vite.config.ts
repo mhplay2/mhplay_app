@@ -105,10 +105,10 @@ export default defineConfig(() => {
           }
           const configPayload = {
             supabaseUrl:
-              process.env.VITE_SUPABASE_URL || 'https://gfyklenmryccqyfgxqxq.supabase.co',
+              process.env.VITE_SUPABASE_URL || 'https://lvzbizypfunuluawljcv.supabase.co',
             supabasePublishableKey:
               process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
-              'sb_publishable_rVQ51cVdyeaNUjvikCSutA_R4cv1Nnu',
+              'sb_publishable_LyD5A3hRvRx5ePhVyXyjCA_7Fn7rpg4',
             taquillaPath: '/taquilla',
           };
           fs.writeFileSync(
@@ -191,10 +191,10 @@ export default defineConfig(() => {
           }
 
           const supabaseUrl =
-            process.env.VITE_SUPABASE_URL || 'https://gfyklenmryccqyfgxqxq.supabase.co';
+            process.env.VITE_SUPABASE_URL || 'https://lvzbizypfunuluawljcv.supabase.co';
           const supabaseKey =
             process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
-            'sb_publishable_rVQ51cVdyeaNUjvikCSutA_R4cv1Nnu';
+            'sb_publishable_LyD5A3hRvRx5ePhVyXyjCA_7Fn7rpg4';
           const iniContent = [
             '# Configuracion local de MHplay Taquilla (.NET Framework 4.x - Supabase Directo)',
             `ServerUrl=${supabaseUrl}`,

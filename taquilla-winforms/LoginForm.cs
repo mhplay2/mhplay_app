@@ -226,7 +226,7 @@ namespace MHplayTaquilla
 
             try
             {
-                UpdateCheckResult check = await UpdateChecker.CheckForUpdateAsync(_config);
+                UpdateCheckResult check = await UpdateChecker.CheckForUpdateAsync(_config, silent);
                 if (IsDisposed) return;
 
                 if (!check.SourceConfigured)

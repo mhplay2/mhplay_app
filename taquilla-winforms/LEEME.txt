@@ -21,7 +21,7 @@ Copia estos 3 archivos en una carpeta del escritorio de la agencia:
   - mhplay-config.ini
 
 Abre MHplay-Taquilla.exe: ya viene preconfigurado para conectarse directo a tu
-proyecto Supabase (https://gfyklenmryccqyfgxqxq.supabase.co) sin intermediarios,
+proyecto Supabase (https://lvzbizypfunuluawljcv.supabase.co) sin intermediarios,
 y tambien acepta la URL de tu despliegue en Cloudflare Pages (https://tu-sitio.pages.dev).
 Solo inicia sesion con el usuario y clave de agencia creados en el panel web.
 

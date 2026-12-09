@@ -132,6 +132,7 @@ export const TaquillaWorkspace: React.FC<TaquillaWorkspaceProps> = ({
           <TicketsAndReportsPanel
             mode="taquilla"
             currentUser={currentUser}
+            nodes={nodes}
             products={products}
             permissions={permissions}
             printerSettings={printerSettings}

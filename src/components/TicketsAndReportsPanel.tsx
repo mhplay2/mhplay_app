@@ -56,6 +56,7 @@ type TicketFilterTab = 'vendidos' | 'premiado' | 'pendiente' | 'pagado' | 'anula
 interface TicketsAndReportsPanelProps {
   mode?: 'banca' | 'taquilla';
   currentUser?: HierarchyNode;
+  nodes?: HierarchyNode[];
   section?: ReportCategorySection;
   onSectionChange?: (section: ReportCategorySection) => void;
   products?: LotteryProduct[];
@@ -63,6 +64,24 @@ interface TicketsAndReportsPanelProps {
   printerSettings: PrinterSettings;
   onPrintTicket: (ticket: Ticket) => void;
   refreshSignal: number;
+}
+
+const TICKETS_PAGE_SIZE = 100;
+
+function clampIsoRangeMax7Days(fromIso: string, toIso: string): {from: string; to: string} {
+  const safeTo = /^\d{4}-\d{2}-\d{2}$/.test(toIso) ? toIso : getLocalTodayISO();
+  const safeFrom = /^\d{4}-\d{2}-\d{2}$/.test(fromIso) ? fromIso : safeTo;
+  const normalizedFrom = safeFrom <= safeTo ? safeFrom : safeTo;
+  const endMs = Date.parse(`${safeTo}T00:00:00Z`);
+  const startMs = Date.parse(`${normalizedFrom}T00:00:00Z`);
+  if (!Number.isFinite(endMs) || !Number.isFinite(startMs)) {
+    return {from: safeTo, to: safeTo};
+  }
+  const minStartMs = endMs - 6 * 86_400_000;
+  if (startMs < minStartMs) {
+    return {from: new Date(minStartMs).toISOString().slice(0, 10), to: safeTo};
+  }
+  return {from: normalizedFrom, to: safeTo};
 }
 
 const STATUS_TEXT_COLOR: Record<TicketStatus, string> = {
@@ -84,6 +103,7 @@ const TICKET_STATUS_TABS: {id: TicketFilterTab; label: string}[] = [
 export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
   mode = 'banca',
   currentUser,
+  nodes: propNodes,
   section,
   onSectionChange,
   products = [],
@@ -105,10 +125,10 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
     }
   };
 
-  // Persistent Top Filters: Date range + Cascading Hierarchy
+  // Persistent Top Filters: Date range (max 7 days) + Cascading Hierarchy
   const [fromDate, setFromDate] = useState(getLocalTodayISO());
   const [toDate, setToDate] = useState(getLocalTodayISO());
-  const [nodes, setNodes] = useState<HierarchyNode[]>([]);
+  const [nodes, setNodes] = useState<HierarchyNode[]>(propNodes ?? []);
   const [reportLevelFilter, setReportLevelFilter] = useState<
     'all' | 'banca' | 'listero' | 'agencia'
   >('all');
@@ -123,6 +143,7 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
 
   // Category 2 (Tickets) state
   const [ticketStatusTab, setTicketStatusTab] = useState<TicketFilterTab>('vendidos');
+  const [ticketPage, setTicketPage] = useState(0);
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [search, setSearch] = useState('');
   const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(null);
@@ -138,11 +159,15 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    if (propNodes !== undefined) {
+      setNodes(propNodes);
+      return;
+    }
     api
       .getHierarchy()
       .then((res) => setNodes(res.nodes || []))
       .catch(() => {});
-  }, []);
+  }, [propNodes]);
 
   const isInSubtree = useCallback(
     (targetId: number, rootId: number): boolean => {
@@ -209,13 +234,14 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
+      const clamped = clampIsoRangeMax7Days(fromDate, toDate);
       if (activeSection === 'ventas_general' || activeSection === 'ventas_productos') {
         const needsScopedTickets =
           activeSection === 'ventas_productos' && activeHierarchyRootId !== null;
         const [repRes, tkRes] = await Promise.all([
-          api.getReports(fromDate, toDate),
+          api.getReports(clamped.from, clamped.to),
           needsScopedTickets
-            ? api.getTickets({status: 'vendidos', from: fromDate, to: toDate})
+            ? api.getTickets({status: 'vendidos', from: clamped.from, to: clamped.to, limit: 300})
             : Promise.resolve(null),
         ]);
         setReport(repRes);
@@ -225,9 +251,11 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
       } else if (activeSection === 'tickets') {
         const res = await api.getTickets({
           status: ticketStatusTab,
-          from: fromDate,
-          to: toDate,
+          from: clamped.from,
+          to: clamped.to,
           search: search.trim() || undefined,
+          limit: TICKETS_PAGE_SIZE,
+          offset: ticketPage * TICKETS_PAGE_SIZE,
         });
         setTickets(res.tickets || []);
       } else if (activeSection === 'resultados') {
@@ -235,6 +263,7 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
           from: resultDate,
           to: resultDate,
           product_id: Number(resultProductId) || 0,
+          limit: 250,
         });
         setDraws(res.draws || []);
       }
@@ -247,6 +276,7 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
     fromDate,
     toDate,
     ticketStatusTab,
+    ticketPage,
     search,
     resultProductId,
     resultDate,
@@ -260,14 +290,17 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
     if (activeSection !== 'resultados') return;
     if (resultDate !== getCaracasTodayISO()) return;
     let cancelled = false;
-    const POLL_MS = 180_000;
+    const POLL_MS = 300_000;
     const timer = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const hhmm = getCaracasCurrentTime();
+      if (hhmm >= '00:30' && hhmm < '07:30') return;
       api
         .getDraws({
           from: resultDate,
           to: resultDate,
           product_id: Number(resultProductId) || 0,
+          limit: 250,
         })
         .then((res) => {
           if (!cancelled) setDraws(res.draws || []);
@@ -281,12 +314,14 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
   }, [activeSection, resultDate, resultProductId]);
 
   const setPresetRange = (daysBack: number) => {
+    const safeDaysBack = Math.min(Math.max(daysBack, 0), 6);
     const end = new Date();
     const start = new Date();
-    start.setDate(end.getDate() - daysBack);
+    start.setDate(end.getDate() - safeDaysBack);
     const fmt = (d: Date) =>
       `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    if (daysBack === 1) {
+    setTicketPage(0);
+    if (safeDaysBack === 1) {
       const y = fmt(start);
       setFromDate(y);
       setToDate(y);
@@ -845,25 +880,28 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
               >
                 7 días
               </button>
-              <button
-                type="button"
-                onClick={() => setPresetRange(14)}
-                className="rounded-md px-2.5 py-1 text-xs font-semibold text-slate-300 transition-colors hover:bg-[#283645] hover:text-white whitespace-nowrap shrink-0"
-              >
-                15 días
-              </button>
             </div>
             <input
               type="date"
               value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
+              onChange={(e) => {
+                const clamped = clampIsoRangeMax7Days(e.target.value, toDate);
+                setFromDate(clamped.from);
+                setToDate(clamped.to);
+                setTicketPage(0);
+              }}
               className="rounded-lg border border-white/15 bg-[#0b131b] px-2.5 py-1.5 font-mono text-xs text-white focus:border-emerald-400 focus:outline-none"
             />
             <span className="text-xs text-slate-400">a</span>
             <input
               type="date"
               value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
+              onChange={(e) => {
+                const clamped = clampIsoRangeMax7Days(fromDate, e.target.value);
+                setFromDate(clamped.from);
+                setToDate(clamped.to);
+                setTicketPage(0);
+              }}
               className="rounded-lg border border-white/15 bg-[#0b131b] px-2.5 py-1.5 font-mono text-xs text-white focus:border-emerald-400 focus:outline-none"
             />
             <button
@@ -1718,7 +1756,10 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setTicketStatusTab(tab.id)}
+                  onClick={() => {
+                    setTicketStatusTab(tab.id);
+                    setTicketPage(0);
+                  }}
                   className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                     ticketStatusTab === tab.id
                       ? 'bg-[#283645] text-white shadow-xs'
@@ -1735,7 +1776,10 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
               <input
                 type="text"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setTicketPage(0);
+                }}
                 placeholder="Buscar serial, PIN o agencia..."
                 className="w-full rounded-lg border border-white/15 bg-[#0b131b] py-1.5 pr-3 pl-8 text-xs text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
               />
@@ -1870,6 +1914,30 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
                 )}
               </tbody>
             </table>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+            <span className="font-mono tabular-nums">
+              Página {ticketPage + 1} · {filteredTickets.length} ticket(s) mostrados (máx. {TICKETS_PAGE_SIZE} por página)
+            </span>
+            <div className="inline-flex items-center gap-2">
+              <button
+                type="button"
+                disabled={loading || ticketPage === 0}
+                onClick={() => setTicketPage((p) => Math.max(0, p - 1))}
+                className="rounded-lg border border-white/15 bg-white/[0.05] px-3 py-1.5 font-semibold text-slate-200 transition-colors hover:bg-white/[0.1] disabled:opacity-40"
+              >
+                Anterior
+              </button>
+              <button
+                type="button"
+                disabled={loading || tickets.length < TICKETS_PAGE_SIZE}
+                onClick={() => setTicketPage((p) => p + 1)}
+                className="rounded-lg border border-white/15 bg-white/[0.05] px-3 py-1.5 font-semibold text-slate-200 transition-colors hover:bg-white/[0.1] disabled:opacity-40"
+              >
+                Siguiente
+              </button>
+            </div>
           </div>
         </div>
       )}

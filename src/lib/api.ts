@@ -48,6 +48,100 @@ export class SchemaNotMigratedError extends Error {
   }
 }
 
+// ============================================================================
+// Caché en memoria + deduplicación de peticiones para tablas estáticas
+// Reduce al mínimo el consumo de Supabase Egress en sesiones activas.
+// ============================================================================
+interface StaticCacheEntry {
+  expiresAt: number;
+  tokenScope: string;
+  value: unknown;
+}
+
+const staticMemCache = new Map<string, StaticCacheEntry>();
+const inFlightRpcMap = new Map<string, Promise<unknown>>();
+
+function getCurrentTokenScope(): string {
+  return getAuthToken() || 'anon';
+}
+
+export function clearApiStaticCache(keyPrefix?: string): void {
+  if (!keyPrefix) {
+    staticMemCache.clear();
+    inFlightRpcMap.clear();
+    return;
+  }
+  for (const k of Array.from(staticMemCache.keys())) {
+    if (k.startsWith(keyPrefix)) staticMemCache.delete(k);
+  }
+}
+
+async function cachedStaticRpc<T>(
+  cacheKey: string,
+  ttlMs: number,
+  loader: () => Promise<T>,
+  forceRefresh = false
+): Promise<T> {
+  const scope = getCurrentTokenScope();
+  const fullKey = `${scope}:${cacheKey}`;
+  const now = Date.now();
+
+  if (!forceRefresh) {
+    const cached = staticMemCache.get(fullKey);
+    if (cached && cached.expiresAt > now && cached.tokenScope === scope) {
+      return cached.value as T;
+    }
+    const pending = inFlightRpcMap.get(fullKey);
+    if (pending) {
+      return pending as Promise<T>;
+    }
+  }
+
+  const reqPromise = loader()
+    .then((res) => {
+      staticMemCache.set(fullKey, {
+        expiresAt: Date.now() + ttlMs,
+        tokenScope: scope,
+        value: res,
+      });
+      return res;
+    })
+    .finally(() => {
+      inFlightRpcMap.delete(fullKey);
+    });
+
+  inFlightRpcMap.set(fullKey, reqPromise);
+  return reqPromise;
+}
+
+function getTodayISO(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+    now.getDate()
+  ).padStart(2, '0')}`;
+}
+
+function clampDateRangeMax7Days(from?: string, to?: string): {from: string; to: string} {
+  const isoRe = /^\d{4}-\d{2}-\d{2}$/;
+  const today = getTodayISO();
+  const endStr = to && isoRe.test(to) ? to : today;
+  const endDate = new Date(`${endStr}T12:00:00Z`);
+  const minDate = new Date(endDate);
+  minDate.setUTCDate(minDate.getUTCDate() - 6);
+  const minStr = minDate.toISOString().slice(0, 10);
+
+  if (!from || !isoRe.test(from)) {
+    return {from: minStr, to: endStr};
+  }
+  if (from > endStr) {
+    return {from: endStr, to: endStr};
+  }
+  if (from < minStr) {
+    return {from: minStr, to: endStr};
+  }
+  return {from, to: endStr};
+}
+
 async function rpc<T>(fnName: string, params?: Record<string, unknown>): Promise<T> {
   const {data, error} = await supabase.rpc(fnName, params ?? {});
   if (error) {
@@ -91,27 +185,46 @@ export const api = {
       p_seed_starter_network: payload.seedStarterNetwork,
     }),
 
-  login: (username: string, password: string, portal?: 'banca' | 'taquilla', device_id?: string) =>
-    rpc<{token: string; user: HierarchyNode}>('mhplay_login', {
+  login: async (username: string, password: string, portal?: 'banca' | 'taquilla', device_id?: string) => {
+    clearApiStaticCache();
+    return rpc<{token: string; user: HierarchyNode}>('mhplay_login', {
       p_username: username,
       p_password: password,
       p_portal: portal ?? null,
       p_device_id: device_id ?? null,
-    }),
+    });
+  },
 
-  getMyPermissions: () =>
-    rpc<{role: Role; permissions: EffectivePermissions}>('mhplay_get_my_permissions'),
+  getMyPermissions: (forceRefresh = false) =>
+    cachedStaticRpc(
+      'permissions',
+      10 * 60_000,
+      () => rpc<{role: Role; permissions: EffectivePermissions}>('mhplay_get_my_permissions'),
+      forceRefresh
+    ),
 
-  releaseStation: (agenciaId: number) =>
-    rpc<{ok: boolean; message: string}>('mhplay_release_station', {
+  releaseStation: async (agenciaId: number) => {
+    const res = await rpc<{ok: boolean; message: string}>('mhplay_release_station', {
       p_agencia_id: agenciaId,
-    }),
+    });
+    clearApiStaticCache('hierarchy');
+    return res;
+  },
 
-  logout: () => rpc<{ok: boolean}>('mhplay_logout'),
+  logout: async () => {
+    clearApiStaticCache();
+    return rpc<{ok: boolean}>('mhplay_logout');
+  },
 
-  getHierarchy: () => rpc<{nodes: HierarchyNode[]}>('mhplay_get_hierarchy'),
+  getHierarchy: (forceRefresh = false) =>
+    cachedStaticRpc(
+      'hierarchy',
+      5 * 60_000,
+      () => rpc<{nodes: HierarchyNode[]}>('mhplay_get_hierarchy'),
+      forceRefresh
+    ),
 
-  createNode: (payload: {
+  createNode: async (payload: {
     name: string;
     role: Role;
     parent_id: number;
@@ -127,8 +240,8 @@ export const api = {
     rif?: string | null;
     direccion_fiscal?: string | null;
     telefono_contacto?: string | null;
-  }) =>
-    rpc<{node: HierarchyNode}>('mhplay_create_node', {
+  }) => {
+    const res = await rpc<{node: HierarchyNode}>('mhplay_create_node', {
       p_name: payload.name,
       p_role: payload.role,
       p_parent_id: payload.parent_id,
@@ -144,9 +257,12 @@ export const api = {
       p_rif: payload.rif ?? null,
       p_direccion_fiscal: payload.direccion_fiscal ?? null,
       p_telefono_contacto: payload.telefono_contacto ?? null,
-    }),
+    });
+    clearApiStaticCache('hierarchy');
+    return res;
+  },
 
-  updateNode: (
+  updateNode: async (
     id: number,
     payload: Partial<{
       name: string;
@@ -163,8 +279,8 @@ export const api = {
       direccion_fiscal: string | null;
       telefono_contacto: string | null;
     }>
-  ) =>
-    rpc<{node: HierarchyNode}>('mhplay_update_node', {
+  ) => {
+    const res = await rpc<{node: HierarchyNode}>('mhplay_update_node', {
       p_id: id,
       p_name: payload.name ?? null,
       p_commission_pct: payload.commission_pct ?? null,
@@ -179,11 +295,20 @@ export const api = {
       p_rif: payload.rif === undefined ? null : payload.rif,
       p_direccion_fiscal: payload.direccion_fiscal === undefined ? null : payload.direccion_fiscal,
       p_telefono_contacto: payload.telefono_contacto === undefined ? null : payload.telefono_contacto,
-    }),
+    });
+    clearApiStaticCache('hierarchy');
+    return res;
+  },
 
-  getGameTypes: () => rpc<{game_types: GameTypeDefinition[]}>('mhplay_get_game_types'),
+  getGameTypes: (forceRefresh = false) =>
+    cachedStaticRpc(
+      'game_types',
+      15 * 60_000,
+      () => rpc<{game_types: GameTypeDefinition[]}>('mhplay_get_game_types'),
+      forceRefresh
+    ),
 
-  upsertGameType: (payload: {
+  upsertGameType: async (payload: {
     id?: number | null;
     code: string;
     name: string;
@@ -198,8 +323,8 @@ export const api = {
     comision_base_pct: number;
     cupo_base_max: number;
     activo?: boolean;
-  }) =>
-    rpc<{game_type: GameTypeDefinition}>('mhplay_upsert_game_type', {
+  }) => {
+    const res = await rpc<{game_type: GameTypeDefinition}>('mhplay_upsert_game_type', {
       p_id: payload.id ?? null,
       p_code: payload.code,
       p_name: payload.name,
@@ -214,20 +339,35 @@ export const api = {
       p_comision_base_pct: payload.comision_base_pct,
       p_cupo_base_max: payload.cupo_base_max,
       p_activo: payload.activo ?? true,
-    }),
-
-  getProducts: () => rpc<{products: LotteryProduct[]}>('mhplay_get_products'),
-
-  getProductsLite: async (): Promise<{products: LotteryProduct[]}> => {
-    try {
-      return await rpc<{products: LotteryProduct[]}>('mhplay_get_products_lite');
-    } catch (err) {
-      if (err instanceof SchemaNotMigratedError) {
-        return rpc<{products: LotteryProduct[]}>('mhplay_get_products');
-      }
-      throw err;
-    }
+    });
+    clearApiStaticCache('game_types');
+    return res;
   },
+
+  getProducts: (forceRefresh = false) =>
+    cachedStaticRpc(
+      'products_full',
+      10 * 60_000,
+      () => rpc<{products: LotteryProduct[]}>('mhplay_get_products'),
+      forceRefresh
+    ),
+
+  getProductsLite: (forceRefresh = false): Promise<{products: LotteryProduct[]}> =>
+    cachedStaticRpc(
+      'products_lite',
+      10 * 60_000,
+      async () => {
+        try {
+          return await rpc<{products: LotteryProduct[]}>('mhplay_get_products_lite');
+        } catch (err) {
+          if (err instanceof SchemaNotMigratedError) {
+            return rpc<{products: LotteryProduct[]}>('mhplay_get_products');
+          }
+          throw err;
+        }
+      },
+      forceRefresh
+    ),
 
   getProductAnimals: async (
     productId: number
@@ -280,6 +420,7 @@ export const api = {
       p_producto_referencia_id: payload.producto_referencia_id ?? null,
     });
     invalidateProductCache(res?.product?.id);
+    clearApiStaticCache('products_');
     return res;
   },
 
@@ -321,6 +462,7 @@ export const api = {
           : payload.producto_referencia_id,
     });
     invalidateProductCache(id);
+    clearApiStaticCache('products_');
     return res;
   },
 
@@ -337,12 +479,19 @@ export const api = {
       p_animal_set: payload.animal_set ?? null,
     });
     invalidateProductCache(id);
+    clearApiStaticCache('products_');
     return res;
   },
 
-  getTopes: () => rpc<{topes: TopeJugada[]}>('mhplay_get_topes'),
+  getTopes: (forceRefresh = false) =>
+    cachedStaticRpc(
+      'topes',
+      5 * 60_000,
+      () => rpc<{topes: TopeJugada[]}>('mhplay_get_topes'),
+      forceRefresh
+    ),
 
-  upsertTope: (payload: {
+  upsertTope: async (payload: {
     nodo_id: number | null;
     producto_id: number | null;
     numero_animal: string | null;
@@ -356,8 +505,8 @@ export const api = {
     limite_tiempo?: number;
     limite_final?: number;
     limite_terminal?: number;
-  }) =>
-    rpc<{ok: boolean; id: number; clamped_count?: number}>('mhplay_upsert_tope', {
+  }) => {
+    const res = await rpc<{ok: boolean; id: number; clamped_count?: number}>('mhplay_upsert_tope', {
       p_nodo_id: payload.nodo_id,
       p_producto_id: payload.producto_id,
       p_numero_animal: payload.numero_animal,
@@ -371,9 +520,12 @@ export const api = {
       p_limite_tiempo: payload.limite_tiempo ?? 0,
       p_limite_final: payload.limite_final ?? 0,
       p_limite_terminal: payload.limite_terminal ?? 0,
-    }),
+    });
+    clearApiStaticCache('topes');
+    return res;
+  },
 
-  bulkUpsertCorporateConfig: (payload: {
+  bulkUpsertCorporateConfig: async (payload: {
     banca_id?: number | null;
     listero_id?: number | null;
     agencia_id?: number | null;
@@ -388,8 +540,8 @@ export const api = {
     limite_final: number;
     limite_terminal: number;
     cascade_children?: boolean;
-  }) =>
-    rpc<CorporateBulkResponse>('mhplay_bulk_upsert_corporate_config', {
+  }) => {
+    const res = await rpc<CorporateBulkResponse>('mhplay_bulk_upsert_corporate_config', {
       p_banca_id: payload.banca_id ?? null,
       p_listero_id: payload.listero_id ?? null,
       p_agencia_id: payload.agencia_id ?? null,
@@ -404,22 +556,32 @@ export const api = {
       p_limite_final: payload.limite_final,
       p_limite_terminal: payload.limite_terminal,
       p_cascade_children: payload.cascade_children ?? false,
-    }),
+    });
+    clearApiStaticCache('topes');
+    return res;
+  },
 
-  batchSaveCorporateRows: (payload: {
+  batchSaveCorporateRows: async (payload: {
     banca_id?: number | null;
     listero_id?: number | null;
     agencia_id?: number | null;
     rows: CorporateConfigRowPayload[];
-  }) =>
-    rpc<CorporateBulkResponse>('mhplay_batch_save_corporate_rows', {
+  }) => {
+    const res = await rpc<CorporateBulkResponse>('mhplay_batch_save_corporate_rows', {
       p_banca_id: payload.banca_id ?? null,
       p_listero_id: payload.listero_id ?? null,
       p_agencia_id: payload.agencia_id ?? null,
       p_rows: payload.rows,
-    }),
+    });
+    clearApiStaticCache('topes');
+    return res;
+  },
 
-  deleteTope: (id: number) => rpc<{ok: boolean}>('mhplay_delete_tope', {p_id: id}),
+  deleteTope: async (id: number) => {
+    const res = await rpc<{ok: boolean}>('mhplay_delete_tope', {p_id: id});
+    clearApiStaticCache('topes');
+    return res;
+  },
 
   checkTopes: (payload: {
     agency_id?: number;
@@ -445,14 +607,26 @@ export const api = {
       p_product_id: params?.product_id || 0,
     }),
 
-  getTickets: (params?: {status?: string; from?: string; to?: string; agency_id?: number; search?: string}) =>
-    rpc<{tickets: Ticket[]}>('mhplay_get_tickets', {
+  getTickets: (params?: {
+    status?: string;
+    from?: string;
+    to?: string;
+    agency_id?: number;
+    search?: string;
+    limit?: number;
+    offset?: number;
+  }) => {
+    const {from, to} = clampDateRangeMax7Days(params?.from, params?.to);
+    return rpc<{tickets: Ticket[]; limit?: number; offset?: number}>('mhplay_get_tickets', {
       p_status: params?.status || 'all',
-      p_from: params?.from || '',
-      p_to: params?.to || '',
+      p_from: from,
+      p_to: to,
       p_agency_id: params?.agency_id || 0,
       p_search: params?.search || '',
-    }),
+      p_limit: Math.min(Math.max(params?.limit ?? 100, 1), 300),
+      p_offset: Math.max(params?.offset ?? 0, 0),
+    });
+  },
 
   createTicket: (payload: {
     agency_id?: number;
@@ -481,13 +655,26 @@ export const api = {
   voidTicket: (id: number, reason: string) =>
     rpc<{ticket: Ticket}>('mhplay_void_ticket', {p_ticket_id: id, p_reason: reason}),
 
-  getDraws: (params?: {date?: string; product_id?: number; from?: string; to?: string}) =>
-    rpc<{draws: DrawResult[]}>('mhplay_get_draws', {
+  getDraws: (params?: {
+    date?: string;
+    product_id?: number;
+    from?: string;
+    to?: string;
+    limit?: number;
+    offset?: number;
+  }) => {
+    const rawFrom = params?.from || params?.date;
+    const rawTo = params?.to || params?.date;
+    const {from, to} = clampDateRangeMax7Days(rawFrom, rawTo);
+    return rpc<{draws: DrawResult[]}>('mhplay_get_draws', {
       p_date: params?.date || '',
       p_product_id: params?.product_id || 0,
-      p_from: params?.from || '',
-      p_to: params?.to || '',
-    }),
+      p_from: from,
+      p_to: to,
+      p_limit: Math.min(Math.max(params?.limit ?? 250, 1), 500),
+      p_offset: Math.max(params?.offset ?? 0, 0),
+    });
+  },
 
   publishDraw: (payload: {
     product_id: number;
@@ -502,14 +689,21 @@ export const api = {
       p_winning_number: payload.winning_number,
     }),
 
-  getReports: (from: string, to: string) =>
-    rpc<SalesReportResponse>('mhplay_get_reports', {p_from: from, p_to: to}),
+  getReports: (from: string, to: string) => {
+    const clamped = clampDateRangeMax7Days(from, to);
+    return rpc<SalesReportResponse>('mhplay_get_reports', {p_from: clamped.from, p_to: clamped.to});
+  },
 
-  getPrinterSettings: () =>
-    rpc<{settings: PrinterSettings}>('mhplay_get_printer_settings'),
+  getPrinterSettings: (forceRefresh = false) =>
+    cachedStaticRpc(
+      'printer_settings',
+      15 * 60_000,
+      () => rpc<{settings: PrinterSettings}>('mhplay_get_printer_settings'),
+      forceRefresh
+    ),
 
-  savePrinterSettings: (payload: Omit<PrinterSettings, 'node_id'>) =>
-    rpc<{settings: PrinterSettings}>('mhplay_save_printer_settings', {
+  savePrinterSettings: async (payload: Omit<PrinterSettings, 'node_id'>) => {
+    const res = await rpc<{settings: PrinterSettings}>('mhplay_save_printer_settings', {
       p_paper_width: payload.paper_width,
       p_header_title: payload.header_title,
       p_header_subtitle: payload.header_subtitle,
@@ -517,7 +711,10 @@ export const api = {
       p_auto_print: payload.auto_print,
       p_show_qr: payload.show_qr,
       p_copies: payload.copies,
-    }),
+    });
+    clearApiStaticCache('printer_settings');
+    return res;
+  },
 
   masterGetRiskMonitor: (params?: {date?: string; product_id?: number; draw_time?: string}) =>
     rpc<MasterRiskMonitorResponse>('mhplay_master_risk_monitor', {
@@ -550,21 +747,37 @@ export const api = {
   masterGetRbac: () =>
     rpc<{permissions: RbacPermissionRow[]}>('mhplay_master_get_rbac'),
 
-  masterSetRbac: (payload: {rol: RbacManageableRole; permiso_key: RbacPermissionKey; habilitado: boolean}) =>
-    rpc<{ok: boolean}>('mhplay_master_set_rbac', {
+  masterSetRbac: async (payload: {rol: RbacManageableRole; permiso_key: RbacPermissionKey; habilitado: boolean}) => {
+    const res = await rpc<{ok: boolean}>('mhplay_master_set_rbac', {
       p_rol: payload.rol,
       p_permiso_key: payload.permiso_key,
       p_habilitado: payload.habilitado,
-    }),
+    });
+    clearApiStaticCache('permissions');
+    return res;
+  },
 
   // ---- Módulo Máster 1: Premiación Manual/Edición y APIs Automáticas ----
-  masterGetSorteoResults: (params?: {date?: string; product_id?: number; from?: string; to?: string}) =>
-    rpc<{results: MasterDrawResult[]}>('mhplay_master_get_sorteo_results', {
+  masterGetSorteoResults: (params?: {
+    date?: string;
+    product_id?: number;
+    from?: string;
+    to?: string;
+    limit?: number;
+    offset?: number;
+  }) => {
+    const rawFrom = params?.from || params?.date;
+    const rawTo = params?.to || params?.date;
+    const {from, to} = clampDateRangeMax7Days(rawFrom, rawTo);
+    return rpc<{results: MasterDrawResult[]}>('mhplay_master_get_sorteo_results', {
       p_date: params?.date || '',
       p_product_id: params?.product_id || 0,
-      p_from: params?.from || '',
-      p_to: params?.to || '',
-    }),
+      p_from: from,
+      p_to: to,
+      p_limit: Math.min(Math.max(params?.limit ?? 250, 1), 500),
+      p_offset: Math.max(params?.offset ?? 0, 0),
+    });
+  },
 
   masterPublishOrEditDraw: (payload: {
     product_id: number;
@@ -596,19 +809,27 @@ export const api = {
       }
     ),
 
-  masterToggleProductAutoApi: (productId: number, enabled: boolean) =>
-    rpc<{ok: boolean; product_id: number; auto_premiar_api: boolean}>(
+  masterToggleProductAutoApi: async (productId: number, enabled: boolean) => {
+    const res = await rpc<{ok: boolean; product_id: number; auto_premiar_api: boolean}>(
       'mhplay_master_toggle_product_auto_api',
       {
         p_product_id: productId,
         p_enabled: enabled,
       }
+    );
+    clearApiStaticCache('products_');
+    return res;
+  },
+
+  masterGetApiProviders: (forceRefresh = false) =>
+    cachedStaticRpc(
+      'api_providers',
+      10 * 60_000,
+      () => rpc<{providers: ApiProvider[]}>('mhplay_master_get_api_providers'),
+      forceRefresh
     ),
 
-  masterGetApiProviders: () =>
-    rpc<{providers: ApiProvider[]}>('mhplay_master_get_api_providers'),
-
-  masterUpsertApiProvider: (payload: {
+  masterUpsertApiProvider: async (payload: {
     id?: number | null;
     nombre: string;
     tipo: ApiProviderType;
@@ -617,8 +838,8 @@ export const api = {
     intervalo_minutos: number;
     mapeo_productos_json: Record<string, string>;
     activo: boolean;
-  }) =>
-    rpc<{provider: ApiProvider}>('mhplay_master_upsert_api_provider', {
+  }) => {
+    const res = await rpc<{provider: ApiProvider}>('mhplay_master_upsert_api_provider', {
       p_id: payload.id ?? null,
       p_nombre: payload.nombre,
       p_tipo: payload.tipo,
@@ -627,10 +848,16 @@ export const api = {
       p_intervalo_minutos: payload.intervalo_minutos,
       p_mapeo_productos_json: payload.mapeo_productos_json,
       p_activo: payload.activo,
-    }),
+    });
+    clearApiStaticCache('api_providers');
+    return res;
+  },
 
-  masterDeleteApiProvider: (id: number) =>
-    rpc<{ok: boolean}>('mhplay_master_delete_api_provider', {p_id: id}),
+  masterDeleteApiProvider: async (id: number) => {
+    const res = await rpc<{ok: boolean}>('mhplay_master_delete_api_provider', {p_id: id});
+    clearApiStaticCache('api_providers');
+    return res;
+  },
 
   masterRecordApiSync: (payload: {provider_id: number; estado: string; detalle?: string}) =>
     rpc<{ok: boolean}>('mhplay_master_record_api_sync', {
@@ -815,16 +1042,16 @@ export const api = {
     };
 
     const [hierarchyRes, catalogRes, bpRes, spRes] = await Promise.all([
-      rpc<{nodes: HierarchyNode[]}>('mhplay_get_hierarchy'),
-      rpc<{products: LotteryProduct[]}>('mhplay_get_products_lite').catch(() =>
-        rpc<{products: LotteryProduct[]}>('mhplay_get_products')
-      ),
+      api.getHierarchy(),
+      api.getProductsLite(),
       supabase
         .from('banca_productos')
-        .select('banca_id, producto_id, habilitado, updated_at'),
+        .select('banca_id, producto_id, habilitado, updated_at')
+        .limit(500),
       supabase
         .from('superbanca_productos')
-        .select('superbanca_id, producto_id, habilitado'),
+        .select('superbanca_id, producto_id, habilitado')
+        .limit(500),
     ]);
 
     const nodes = Array.isArray(hierarchyRes?.nodes) ? hierarchyRes.nodes : [];
@@ -1117,10 +1344,12 @@ export const api = {
       p_superbanca_ids: payload.superbanca_ids ?? null,
     }),
 
-  getMaestraSalesReport: (params: {from: string; to: string; superbanca_id?: number}) =>
-    rpc<MaestraSalesReportResponse>('mhplay_maestra_sales_report', {
-      p_from: params.from,
-      p_to: params.to,
+  getMaestraSalesReport: (params: {from: string; to: string; superbanca_id?: number}) => {
+    const clamped = clampDateRangeMax7Days(params.from, params.to);
+    return rpc<MaestraSalesReportResponse>('mhplay_maestra_sales_report', {
+      p_from: clamped.from,
+      p_to: clamped.to,
       p_superbanca_id: params.superbanca_id ?? 0,
-    }),
+    });
+  },
 };

@@ -48,13 +48,27 @@ export const SuperbancaMaestraWorkspace: React.FC<SuperbancaMaestraWorkspaceProp
     loadSalesReport();
   }, [loadSalesReport]);
 
+  const clampRangeMax7Days = (fIso: string, tIso: string): {from: string; to: string} => {
+    const safeTo = /^\d{4}-\d{2}-\d{2}$/.test(tIso) ? tIso : getLocalTodayISO();
+    const safeFrom = /^\d{4}-\d{2}-\d{2}$/.test(fIso) ? fIso : safeTo;
+    const normFrom = safeFrom <= safeTo ? safeFrom : safeTo;
+    const endMs = Date.parse(`${safeTo}T00:00:00Z`);
+    const startMs = Date.parse(`${normFrom}T00:00:00Z`);
+    if (!Number.isFinite(endMs) || !Number.isFinite(startMs)) return {from: safeTo, to: safeTo};
+    const minStart = endMs - 6 * 86_400_000;
+    return startMs < minStart
+      ? {from: new Date(minStart).toISOString().slice(0, 10), to: safeTo}
+      : {from: normFrom, to: safeTo};
+  };
+
   const setPresetRange = (daysBack: number) => {
+    const safeDays = Math.min(Math.max(daysBack, 0), 6);
     const end = new Date();
     const start = new Date();
-    start.setDate(end.getDate() - daysBack);
+    start.setDate(end.getDate() - safeDays);
     const fmt = (d: Date) =>
       `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    if (daysBack === 1) {
+    if (safeDays === 1) {
       const y = fmt(start);
       setFromDate(y);
       setToDate(y);
@@ -255,7 +269,11 @@ export const SuperbancaMaestraWorkspace: React.FC<SuperbancaMaestraWorkspaceProp
                 <input
                   type="date"
                   value={fromDate}
-                  onChange={(e) => setFromDate(e.target.value)}
+                  onChange={(e) => {
+                    const clamped = clampRangeMax7Days(e.target.value, toDate);
+                    setFromDate(clamped.from);
+                    setToDate(clamped.to);
+                  }}
                   className="mt-1 rounded-lg border border-white/15 bg-[#0b131b] px-2.5 py-1.5 font-mono text-xs text-white focus:border-emerald-400 focus:outline-none"
                 />
               </div>
@@ -264,7 +282,11 @@ export const SuperbancaMaestraWorkspace: React.FC<SuperbancaMaestraWorkspaceProp
                 <input
                   type="date"
                   value={toDate}
-                  onChange={(e) => setToDate(e.target.value)}
+                  onChange={(e) => {
+                    const clamped = clampRangeMax7Days(fromDate, e.target.value);
+                    setFromDate(clamped.from);
+                    setToDate(clamped.to);
+                  }}
                   className="mt-1 rounded-lg border border-white/15 bg-[#0b131b] px-2.5 py-1.5 font-mono text-xs text-white focus:border-emerald-400 focus:outline-none"
                 />
               </div>
@@ -293,8 +315,8 @@ export const SuperbancaMaestraWorkspace: React.FC<SuperbancaMaestraWorkspaceProp
                 {[
                   {label: 'Hoy', days: 0},
                   {label: 'Ayer', days: 1},
+                  {label: '3 días', days: 2},
                   {label: '7 días', days: 6},
-                  {label: '30 días', days: 29},
                 ].map((preset) => (
                   <button
                     key={preset.label}

@@ -291,14 +291,19 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
       };
     }
 
-    const POLL_MS = 180_000;
+    const POLL_MS = 300_000;
+    const isOvernightQuietWindow = () => {
+      const hhmm = getCaracasCurrentTime();
+      return hhmm >= '00:30' && hhmm < '07:30';
+    };
     const timer = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (isOvernightQuietWindow()) return;
       syncDraws();
     }, POLL_MS);
     const onVisibilityChange = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        if (Date.now() - lastFetchedAt >= POLL_MS) {
+        if (!isOvernightQuietWindow() && Date.now() - lastFetchedAt >= POLL_MS) {
           syncDraws();
         }
       }
@@ -798,7 +803,7 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
         currentUser.role === 'ROLE_SUPERBANCA_MAESTRA';
       const [drawsRes, topesRes, bancaCatalogRes] = await Promise.all([
         api.getDraws({date: drawDate}),
-        api.getTopes(),
+        api.getTopes(true),
         canQueryBancaCatalog && selectedBancaId !== null
           ? api.getBancaProducts(selectedBancaId).catch(() => null)
           : Promise.resolve(null),

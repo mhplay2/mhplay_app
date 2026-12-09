@@ -4,7 +4,7 @@ import {InstallTaquillaModal, OfflineIndicator} from './components/InstallTaquil
 import {TaquillaLoginScreen} from './components/TaquillaLoginScreen';
 import {TaquillaWorkspace} from './components/TaquillaWorkspace';
 import {ThermalReceipt} from './components/ThermalReceipt';
-import {api, setAuthToken} from './lib/api';
+import {api, clearApiStaticCache, setAuthToken} from './lib/api';
 import {hydrateProductsFromCache, setCachedProductAnimals} from './lib/productCache';
 import {
   getSavedBluetoothPrinter,
@@ -48,13 +48,13 @@ export default function TaquillaApp() {
   const [refreshSignal, setRefreshSignal] = useState(0);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
 
-  const loadWorkspaceData = useCallback(async () => {
+  const loadWorkspaceData = useCallback(async (forceRefresh = false) => {
     setWorkspaceError(null);
     const [hResult, pResult, prResult, permResult] = await Promise.allSettled([
-      api.getHierarchy(),
-      api.getProductsLite(),
-      api.getPrinterSettings(),
-      api.getMyPermissions(),
+      api.getHierarchy(forceRefresh),
+      api.getProductsLite(forceRefresh),
+      api.getPrinterSettings(forceRefresh),
+      api.getMyPermissions(forceRefresh),
     ]);
 
     const errors: string[] = [];
@@ -141,6 +141,7 @@ export default function TaquillaApp() {
       // Ignore network errors on logout
     }
     setAuthToken(null);
+    clearApiStaticCache();
     setCurrentUser(null);
     setPermissions(DEFAULT_EFFECTIVE_PERMISSIONS);
     setNodes([]);
@@ -207,7 +208,7 @@ export default function TaquillaApp() {
 
   const syncWorkspaceData = useCallback(async () => {
     setRefreshSignal((s) => s + 1);
-    await loadWorkspaceData();
+    await loadWorkspaceData(true);
   }, [loadWorkspaceData]);
 
   return (

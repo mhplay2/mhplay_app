@@ -142,7 +142,7 @@ export const InstallTaquillaModal: React.FC<InstallTaquillaModalProps> = ({open,
               <a
                 href={
                   (import.meta.env.VITE_TAQUILLA_INSTALLER_URL || '').trim() ||
-                  `https://github.com/${(import.meta.env.VITE_GITHUB_REPO || 'harlenk44/MHPLAY').trim().replace(/^\/+|\/+$/g, '')}/releases/latest/download/MHplay-Taquilla-Setup.exe`
+                  `https://github.com/${(import.meta.env.VITE_GITHUB_REPO || 'mhplay2/mhplay_app').trim().replace(/^\/+|\/+$/g, '')}/releases/latest/download/MHplay-Taquilla-Setup.exe`
                 }
                 target="_blank"
                 rel="noopener noreferrer"
