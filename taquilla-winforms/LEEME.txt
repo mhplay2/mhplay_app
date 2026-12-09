@@ -1,0 +1,38 @@
+MHPLAY TAQUILLA — EJECUTABLE NATIVO PARA WINDOWS 7 / 8 / 10 / 11
+================================================================
+
+Programa liviano desarrollado en C# (.NET Framework 4.x Windows Forms).
+- No usa navegador web.
+- Consumo aproximado: 25 a 45 MB de RAM.
+- Compatible con Windows 7 SP1 (32 y 64 bits), Windows 8, 10 y 11.
+- Impresion termica silenciosa directa (58mm y 80mm, ESC/POS RAW y GDI).
+
+COMO GENERAR EL ARCHIVO MHplay-Taquilla.exe (SIN VISUAL STUDIO):
+----------------------------------------------------------------
+1. Descomprime esta carpeta en cualquier computadora con Windows.
+2. Haz doble clic en: COMPILAR-EXE-WINDOWS.bat
+3. En 2 segundos se creara el archivo: MHplay-Taquilla.exe
+
+COMO INSTALAR EN LAS COMPUTADORAS DE LAS AGENCIAS:
+--------------------------------------------------
+Copia estos 3 archivos en una carpeta del escritorio de la agencia:
+  - MHplay-Taquilla.exe
+  - MHplay-Taquilla.exe.config
+  - mhplay-config.ini
+
+Abre MHplay-Taquilla.exe: ya viene preconfigurado para conectarse directo a tu
+proyecto Supabase (https://gfyklenmryccqyfgxqxq.supabase.co) sin intermediarios,
+y tambien acepta la URL de tu despliegue en Cloudflare Pages (https://tu-sitio.pages.dev).
+Solo inicia sesion con el usuario y clave de agencia creados en el panel web.
+
+ATAJOS DE TECLADO EN TAQUILLA:
+------------------------------
+  Enter : Agregar jugada(s) escritas (ejemplo: 05 12 75)
+  F2    : Vender e imprimir ticket termico silencioso
+  F4    : Verificar / pagar ticket premiado por serial o PIN
+  F8    : Reimprimir ultimo ticket vendido
+
+NOTA PARA WINDOWS 7:
+--------------------
+Si la PC con Windows 7 es muy antigua y no abre el programa, instala el
+paquete oficial gratuito de Microsoft .NET Framework 4.8 (Offline Installer).

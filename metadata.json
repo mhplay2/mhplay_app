@@ -1,0 +1,8 @@
+{
+  "name": "Remix MHplay",
+  "description": "Sistema integral de venta de loterías de animalitos online con jerarquía Superbanca, Banca, Listeros y Agencias, premiación automática, reportes y taquilla instalable con impresión térmica.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

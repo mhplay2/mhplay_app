@@ -1,0 +1,123 @@
+name: Compilar MHplay Taquilla (.EXE Windows 7-11)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'taquilla-winforms/**'
+      - '.github/workflows/build-taquilla-win7.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    steps:
+      - name: Descargar codigo
+        uses: actions/checkout@v4
+
+      - name: Preparar version y URLs de actualizacion
+        shell: pwsh
+        working-directory: taquilla-winforms
+        run: |
+          $ver = "1.0.${{ github.run_number }}.0"
+          $repo = "${{ github.repository }}"
+          $manifestUrl = "https://github.com/$repo/releases/latest/download/taquilla-version.json"
+          $installerUrl = "https://github.com/$repo/releases/latest/download/MHplay-Taquilla-Setup.exe"
+
+          $buildInfo = @"
+          namespace MHplayTaquilla
+          {
+              public static class BuildInfo
+              {
+                  public const string AppVersion = "$ver";
+                  public const string DefaultUpdateManifestUrl = "$manifestUrl";
+                  public const string DefaultInstallerUrl = "$installerUrl";
+              }
+          }
+          "@
+          Set-Content -Path "BuildInfo.cs" -Value $buildInfo -Encoding UTF8
+
+          $asm = Get-Content -Path "AssemblyInfo.cs" -Raw
+          $asm = $asm -replace 'AssemblyVersion\("[^"]+"\)', "AssemblyVersion(`"$ver`")"
+          $asm = $asm -replace 'AssemblyFileVersion\("[^"]+"\)', "AssemblyFileVersion(`"$ver`")"
+          Set-Content -Path "AssemblyInfo.cs" -Value $asm -Encoding UTF8
+
+          echo "TAQUILLA_VERSION=$ver" >> $env:GITHUB_ENV
+          echo "MANIFEST_URL=$manifestUrl" >> $env:GITHUB_ENV
+          echo "INSTALLER_URL=$installerUrl" >> $env:GITHUB_ENV
+
+      - name: Compilar MHplay-Taquilla.exe (.NET Framework 4.8)
+        shell: cmd
+        working-directory: taquilla-winforms
+        run: |
+          "%SystemRoot%\Microsoft.NET\Framework\v4.0.30319\csc.exe" /nologo /target:winexe /optimize+ /platform:anycpu32bitpreferred /win32icon:app.ico /out:MHplay-Taquilla.exe /resource:app.ico,MHplayTaquilla.app.ico /resource:logo.png,MHplayTaquilla.logo.png /resource:update_icon.png,MHplayTaquilla.update_icon.png /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll AssemblyInfo.cs BuildInfo.cs Program.cs Models.cs Theme.cs ApiClient.cs ThermalPrinter.cs UpdateChecker.cs LoginForm.cs MainPosForm.cs
+          copy /Y App.config MHplay-Taquilla.exe.config
+          mkdir release
+          copy /Y MHplay-Taquilla.exe release\
+          copy /Y MHplay-Taquilla.exe.config release\
+          copy /Y mhplay-config.ini release\
+          copy /Y LEEME.txt release\
+
+      - name: Generar instalador MHplay-Taquilla-Setup.exe (Inno Setup)
+        shell: pwsh
+        working-directory: taquilla-winforms
+        run: |
+          $isccCandidates = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "${env:ProgramFiles}\Inno Setup 6\ISCC.exe",
+            "${env:LOCALAPPDATA}\Programs\Inno Setup 6\ISCC.exe"
+          )
+          $iscc = $isccCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = $isccCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) {
+            throw "No se encontro ISCC.exe de Inno Setup."
+          }
+
+          & $iscc "/DMyAppVersion=$($env:TAQUILLA_VERSION)" "MHplay-Taquilla-Setup.iss"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Fallo al compilar el instalador Inno Setup."
+          }
+
+          $versionObj = [ordered]@{
+            version = $env:TAQUILLA_VERSION
+            installerUrl = $env:INSTALLER_URL
+            publishedAt = (Get-Date).ToUniversalTime().ToString("o")
+            notes = "Actualizacion de MHplay Taquilla v$($env:TAQUILLA_VERSION)"
+          }
+          $versionJson = $versionObj | ConvertTo-Json -Depth 4
+          Set-Content -Path "installer-out\taquilla-version.json" -Value $versionJson -Encoding UTF8
+          Copy-Item "release\MHplay-Taquilla.exe" "installer-out\MHplay-Taquilla.exe" -Force
+
+      - name: Publicar en GitHub Releases (Actualizador automatico)
+        shell: pwsh
+        working-directory: taquilla-winforms
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "taquilla-latest"
+          $ver = $env:TAQUILLA_VERSION
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release delete $tag --yes --cleanup-tag
+          }
+
+          gh release create $tag `
+            "installer-out\MHplay-Taquilla-Setup.exe" `
+            "installer-out\taquilla-version.json" `
+            "installer-out\MHplay-Taquilla.exe" `
+            --title "MHplay Taquilla v$ver" `
+            --notes "Instalador oficial para Windows 7/8/10/11 (v$ver). Incluye actualizacion automatica conservando configuracion e identificador de estacion." `
+            --latest
+
+      - name: Publicar paquete descargable MHplay-Taquilla-Windows
+        uses: actions/upload-artifact@v4
+        with:
+          name: MHplay-Taquilla-Windows-Win7-11
+          path: |
+            taquilla-winforms/release/
+            taquilla-winforms/installer-out/
