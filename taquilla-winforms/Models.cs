@@ -466,6 +466,27 @@ namespace MHplayTaquilla
                 // Ignore read errors, use defaults
             }
 
+            bool needsMigrationSave = false;
+            if (!string.IsNullOrWhiteSpace(cfg.ServerUrl) &&
+                cfg.ServerUrl.IndexOf("gfyklenmryccqyfgxqxq", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                cfg.ServerUrl = DefaultSupabaseUrl;
+                cfg.SupabaseApiKey = DefaultSupabaseKey;
+                needsMigrationSave = true;
+            }
+            if (string.Equals(cfg.ServerUrl, DefaultSupabaseUrl, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(cfg.SupabaseApiKey, DefaultSupabaseKey, StringComparison.Ordinal))
+            {
+                cfg.SupabaseApiKey = DefaultSupabaseKey;
+                needsMigrationSave = true;
+            }
+            if (!string.IsNullOrWhiteSpace(cfg.UpdateUrl) &&
+                cfg.UpdateUrl.IndexOf("harlenk44", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                cfg.UpdateUrl = "";
+                needsMigrationSave = true;
+            }
+
             // Priorizar siempre el UUID persistente guardado en %LocalAppData%\MHplay\station.id
             string persistentId = ReadPersistentStationId();
             if (!string.IsNullOrWhiteSpace(persistentId))
@@ -476,6 +497,23 @@ namespace MHplayTaquilla
             {
                 // Migrar un DeviceId existente en mhplay-config.ini hacia station.id
                 WritePersistentStationId(cfg.DeviceId);
+            }
+
+            if (needsMigrationSave)
+            {
+                try
+                {
+                    string cacheDir = Path.Combine(PersistentAppDir, "cache");
+                    if (Directory.Exists(cacheDir)) Directory.Delete(cacheDir, true);
+                }
+                catch { }
+                try
+                {
+                    string throttlePath = Path.Combine(PersistentAppDir, "last_update_check.txt");
+                    if (File.Exists(throttlePath)) File.Delete(throttlePath);
+                }
+                catch { }
+                cfg.Save();
             }
 
             return cfg;
