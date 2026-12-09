@@ -241,6 +241,7 @@ namespace MHplayTaquilla
         private CheckBox _chkPeriodN;
         private Button _btnModeAnimalitos;
         private Button _btnModeTriples;
+        private Button _btnModeTerminales;
         private Button _btnModeTripleta;
         private Button _btnModeOtros;
         private ComboBox _cmbFilterLottery;
@@ -659,9 +660,9 @@ namespace MHplayTaquilla
             _btnHotkeyPermuta = CreateHotkeyButton("Permuta", "F3", "⇄", delegate { ToggleTripleSpecialMode("permuta"); });
             _btnHotkeyPuntaCola = CreateHotkeyButton("Punta y Cola", "F4", "◫", delegate { ToggleTripleSpecialMode("punta_cola"); });
             _btnHotkeyBarrida = CreateHotkeyButton("Barrida", "F6", "⇉", delegate { ToggleTripleSpecialMode("barrida"); });
-            _btnHotkeyTerminalAuto = CreateHotkeyButton("Terminal Auto", "F7", "T.", delegate { ToggleTripleSpecialMode("terminal_auto"); });
-            _btnHotkeyTerminalAuto.SubtitleText = "Inactivo";
-            _btnHotkeyTerminales = CreateHotkeyButton("Terminales", "F9", "◎", delegate { ToggleTripleSpecialMode("terminales"); });
+            _btnHotkeyTerminalAuto = CreateHotkeyButton("Serie Term. Auto", "F7", "T.", delegate { ToggleTripleSpecialMode("terminal_auto"); });
+            _btnHotkeyTerminalAuto.SubtitleText = "Inactivo (0XX..9XX)";
+            _btnHotkeyTerminales = CreateHotkeyButton("Terminales (00-99)", "F9", "◎", delegate { ToggleTripleSpecialMode("terminales"); });
             _btnHotkeyExtremo = CreateHotkeyButton("Extremo", "F11", "⟷", delegate { ToggleTripleSpecialMode("extremo"); });
 
             TripleHotkeyButton[] btns = new TripleHotkeyButton[]
@@ -804,7 +805,7 @@ namespace MHplayTaquilla
                 _terminalAutoActive = !_terminalAutoActive;
                 if (_btnHotkeyTerminalAuto != null)
                 {
-                    _btnHotkeyTerminalAuto.SubtitleText = _terminalAutoActive ? "Activo" : "Inactivo";
+                    _btnHotkeyTerminalAuto.SubtitleText = _terminalAutoActive ? "Activo (10 triples 0XX..9XX)" : "Inactivo (0XX..9XX)";
                     _btnHotkeyTerminalAuto.IsActiveMode = _terminalAutoActive;
                     _btnHotkeyTerminalAuto.Invalidate();
                 }
@@ -849,7 +850,7 @@ namespace MHplayTaquilla
                     if (_lblPosFeedback != null)
                     {
                         _lblPosFeedback.ForeColor = Theme.EmeraldText;
-                        _lblPosFeedback.Text = "[F9 Terminales] Terminales de tus triples en juego: " + joined + " · Presiona Enter o [+] para jugar.";
+                        _lblPosFeedback.Text = "[F9 Terminales] Terminales de tus triples en juego: " + joined + " · Presiona Enter o [+] para jugar como Terminal (60x).";
                     }
                 }
                 else
@@ -857,7 +858,7 @@ namespace MHplayTaquilla
                     if (_lblPosFeedback != null)
                     {
                         _lblPosFeedback.ForeColor = Theme.AmberText;
-                        _lblPosFeedback.Text = "[F9 Terminales] No hay triples en juego en el ticket. Juega triples o ingresa terminales (ej: 25,35,98).";
+                        _lblPosFeedback.Text = "[F9 Terminales] Ingresa terminales de 2 digitos (ej: 34 o 25,35) o juega un triple primero.";
                     }
                 }
             }
@@ -898,7 +899,7 @@ namespace MHplayTaquilla
             if (_btnHotkeyTerminalAuto != null)
             {
                 _btnHotkeyTerminalAuto.IsActiveMode = _terminalAutoActive;
-                _btnHotkeyTerminalAuto.SubtitleText = _terminalAutoActive ? "Activo" : "Inactivo";
+                _btnHotkeyTerminalAuto.SubtitleText = _terminalAutoActive ? "Activo (10 triples 0XX..9XX)" : "Inactivo (0XX..9XX)";
                 _btnHotkeyTerminalAuto.Invalidate();
             }
             if (_btnHotkeyTerminales != null)
@@ -916,6 +917,12 @@ namespace MHplayTaquilla
         private void UpdateQuickNumberPlaceholder()
         {
             if (_lblPosFeedback == null) return;
+            if (_centerMode == "terminales")
+            {
+                _lblPosFeedback.ForeColor = Theme.EmeraldText;
+                _lblPosFeedback.Text = "Modalidad Terminales (00-99): Toca o escribe 2 digitos (ej: 34) para apostar al Terminal (60x).";
+                return;
+            }
             if (_centerMode != "triples")
             {
                 _lblPosFeedback.ForeColor = Theme.EmeraldText;
@@ -945,7 +952,7 @@ namespace MHplayTaquilla
             else if (_tripleSpecialMode == "terminales")
             {
                 _lblPosFeedback.ForeColor = Color.FromArgb(165, 180, 252);
-                _lblPosFeedback.Text = "[F9 Terminales] Extrae los terminales de tus triples en juego (ej: 25,35,98).";
+                _lblPosFeedback.Text = "[F9 Terminales] Apuesta 2 digitos al Terminal (60x) para el sorteo seleccionado (ej: 34 o 25,35).";
             }
             else if (_tripleSpecialMode == "extremo")
             {
@@ -955,12 +962,12 @@ namespace MHplayTaquilla
             else if (_terminalAutoActive)
             {
                 _lblPosFeedback.ForeColor = Color.FromArgb(52, 211, 153);
-                _lblPosFeedback.Text = "[F7 Terminal Auto Activo] Terminal aleatorio generado. Presiona Enter para apostar.";
+                _lblPosFeedback.Text = "[F7 Serie Term. Auto Activo] Genera 10 triples 0XX..9XX con el terminal aleatorio.";
             }
             else
             {
                 _lblPosFeedback.ForeColor = Color.FromArgb(148, 163, 184);
-                _lblPosFeedback.Text = "Modalidad Triples: Ingresa numero de 3 digitos (ej: 123). Vender con [F12].";
+                _lblPosFeedback.Text = "Triples: 3 digitos (234) = Triple · 2 digitos (34) = Terminal (60x). Vender con [F12].";
             }
         }
 
@@ -1227,8 +1234,18 @@ namespace MHplayTaquilla
                 return;
             }
 
-            AddAnimalPlays(generatedTriples);
-            _txtQuickNumber.Text = "";
+            if (_tripleSpecialMode == "terminales")
+            {
+                if (AddTerminalPlays(generatedTriples))
+                {
+                    _txtQuickNumber.Text = "";
+                }
+            }
+            else
+            {
+                AddAnimalPlays(generatedTriples);
+                _txtQuickNumber.Text = "";
+            }
 
             if (_terminalAutoActive)
             {
@@ -1394,9 +1411,9 @@ namespace MHplayTaquilla
 
             FlowLayoutPanel modeFlow = new FlowLayoutPanel
             {
-                Location = new Point(62, 2),
+                Location = new Point(58, 2),
                 Height = 30,
-                Width = 274,
+                Width = 306,
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 FlowDirection = FlowDirection.LeftToRight,
                 WrapContents = false,
@@ -1406,19 +1423,23 @@ namespace MHplayTaquilla
             };
             filterRow1.Controls.Add(modeFlow);
 
-            _btnModeAnimalitos = CreateModePill("Animalitos", 68, true);
-            _btnModeTriples = CreateModePill("Triples", 54, false);
-            _btnModeTripleta = CreateModePill("Tripleta", 58, false);
-            _btnModeOtros = CreateModePill("Otros", 46, false);
+            _btnModeAnimalitos = CreateModePill("Animalitos", 64, true);
+            _btnModeTriples = CreateModePill("Triples", 48, false);
+            _btnModeTerminales = CreateModePill("Terminales", 70, false);
+            _btnModeTerminales.Visible = false;
+            _btnModeTripleta = CreateModePill("Tripleta", 56, false);
+            _btnModeOtros = CreateModePill("Otros", 44, false);
             _btnModeOtros.Visible = false;
 
             _btnModeAnimalitos.Click += delegate { SetCenterMode("animalitos"); };
             _btnModeTriples.Click += delegate { SetCenterMode("triples"); };
+            _btnModeTerminales.Click += delegate { SetCenterMode("terminales"); };
             _btnModeTripleta.Click += delegate { SetCenterMode("tripleta"); };
             _btnModeOtros.Click += delegate { SetCenterMode("otros"); };
 
             modeFlow.Controls.Add(_btnModeAnimalitos);
             modeFlow.Controls.Add(_btnModeTriples);
+            modeFlow.Controls.Add(_btnModeTerminales);
             modeFlow.Controls.Add(_btnModeTripleta);
             modeFlow.Controls.Add(_btnModeOtros);
 
@@ -2419,6 +2440,7 @@ namespace MHplayTaquilla
             if (p == null) return false;
             if (mode == "tripleta") return FormatHelpers.IsTripletaProduct(p);
             if (mode == "triples") return FormatHelpers.IsTripleProduct(p) && !FormatHelpers.IsTripletaProduct(p);
+            if (mode == "terminales") return FormatHelpers.IsTerminalProduct(p) && !FormatHelpers.IsTripletaProduct(p) && !FormatHelpers.IsTripleProduct(p);
             if (mode == "animalitos")
             {
                 return !FormatHelpers.IsTripletaProduct(p) &&
@@ -2428,8 +2450,8 @@ namespace MHplayTaquilla
             }
             return !FormatHelpers.IsTripletaProduct(p) &&
                    !FormatHelpers.IsTripleProduct(p) &&
-                   (FormatHelpers.IsTerminalProduct(p) ||
-                    !string.Equals(FormatHelpers.GetProductGameTypeCode(p), "ANIMALITOS", StringComparison.OrdinalIgnoreCase));
+                   !FormatHelpers.IsTerminalProduct(p) &&
+                   !string.Equals(FormatHelpers.GetProductGameTypeCode(p), "ANIMALITOS", StringComparison.OrdinalIgnoreCase);
         }
 
         private void PopulateProductFilterCombo()
@@ -2580,7 +2602,9 @@ namespace MHplayTaquilla
                 ApplyCurrencyPermission();
                 ApplyPrinterSettingsToForm();
 
+                bool hasTerminales = _products.Exists(delegate(LotteryProduct p) { return ProductMatchesMode(p, "terminales"); });
                 bool hasOthers = _products.Exists(delegate(LotteryProduct p) { return ProductMatchesMode(p, "otros"); });
+                if (_btnModeTerminales != null) _btnModeTerminales.Visible = hasTerminales;
                 _btnModeOtros.Visible = hasOthers;
 
                 PopulateProductFilterCombo();
@@ -2792,6 +2816,10 @@ namespace MHplayTaquilla
             _centerMode = mode;
             _btnModeAnimalitos.BackColor = (mode == "animalitos") ? Theme.IndigoAccent : Color.FromArgb(37, 41, 64);
             _btnModeTriples.BackColor = (mode == "triples") ? Theme.IndigoAccent : Color.FromArgb(37, 41, 64);
+            if (_btnModeTerminales != null)
+            {
+                _btnModeTerminales.BackColor = (mode == "terminales") ? Theme.IndigoAccent : Color.FromArgb(37, 41, 64);
+            }
             _btnModeTripleta.BackColor = (mode == "tripleta") ? Color.FromArgb(217, 119, 6) : Color.FromArgb(37, 41, 64);
             _btnModeOtros.BackColor = (mode == "otros") ? Theme.IndigoAccent : Color.FromArgb(37, 41, 64);
 
@@ -2920,7 +2948,9 @@ namespace MHplayTaquilla
                     TextAlign = ContentAlignment.MiddleCenter,
                     Text = (_centerMode == "tripleta")
                         ? "No hay loterías de Tripleta activas disponibles para la venta."
-                        : "No hay sorteos activos disponibles para la venta."
+                        : ((_centerMode == "terminales")
+                            ? "No hay loterías de Terminales activas. Puedes jugar 2 dígitos en Triples o ejecutar el SQL 033."
+                            : "No hay sorteos activos disponibles para la venta.")
                 };
                 _drawsScrollHost.Controls.Add(emptyLbl);
                 SyncGlobalDrawCheckboxes();
@@ -3202,7 +3232,7 @@ namespace MHplayTaquilla
             {
                 foreach (LotteryProduct p in _products)
                 {
-                    if (p.id == filterProdId && p.animals != null && p.animals.Count > 0)
+                    if (p.id == filterProdId && ((p.animals != null && p.animals.Count > 0) || FormatHelpers.IsTerminalProduct(p)))
                     {
                         return p;
                     }
@@ -3215,7 +3245,7 @@ namespace MHplayTaquilla
                 {
                     if (opt.Product.id == _lastInteractedProductId &&
                         _selectedDrawKeys.Contains(opt.Key) &&
-                        opt.Product.animals != null && opt.Product.animals.Count > 0)
+                        ((opt.Product.animals != null && opt.Product.animals.Count > 0) || FormatHelpers.IsTerminalProduct(opt.Product)))
                     {
                         return opt.Product;
                     }
@@ -3224,7 +3254,8 @@ namespace MHplayTaquilla
 
             foreach (DrawOption opt in _allDrawOptions)
             {
-                if (_selectedDrawKeys.Contains(opt.Key) && opt.Product.animals != null && opt.Product.animals.Count > 0)
+                if (_selectedDrawKeys.Contains(opt.Key) &&
+                    ((opt.Product.animals != null && opt.Product.animals.Count > 0) || FormatHelpers.IsTerminalProduct(opt.Product)))
                 {
                     return opt.Product;
                 }
@@ -3232,7 +3263,8 @@ namespace MHplayTaquilla
 
             foreach (LotteryProduct p in _products)
             {
-                if (ProductMatchesMode(p, _centerMode) && p.animals != null && p.animals.Count > 0)
+                if (ProductMatchesMode(p, _centerMode) &&
+                    ((p.animals != null && p.animals.Count > 0) || FormatHelpers.IsTerminalProduct(p)))
                 {
                     return p;
                 }
@@ -3263,9 +3295,36 @@ namespace MHplayTaquilla
             return fallback;
         }
 
+        private List<AnimalitoEntry> BuildTerminal100Entries()
+        {
+            var entries = new List<AnimalitoEntry>(100);
+            for (int i = 0; i <= 99; i++)
+            {
+                string num = i.ToString("00");
+                entries.Add(new AnimalitoEntry { number = num, name = "Terminal " + num });
+            }
+            return entries;
+        }
+
+        private bool IsTerminalBoardActive(LotteryProduct activeProd)
+        {
+            if (_centerMode == "terminales") return true;
+            return activeProd != null &&
+                   FormatHelpers.IsTerminalProduct(activeProd) &&
+                   (activeProd.animals == null || activeProd.animals.Count == 0);
+        }
+
         private List<AnimalitoEntry> GetActiveBoardAnimals()
         {
             LotteryProduct refProd = GetActiveBoardProduct();
+            if (IsTerminalBoardActive(refProd))
+            {
+                if (refProd != null && refProd.animals != null && refProd.animals.Count > 0)
+                {
+                    return refProd.animals;
+                }
+                return BuildTerminal100Entries();
+            }
             if (refProd != null && refProd.animals != null && refProd.animals.Count > 0)
             {
                 return refProd.animals;
@@ -3276,24 +3335,34 @@ namespace MHplayTaquilla
         private void RenderAnimalBoard()
         {
             LotteryProduct activeProd = GetActiveBoardProduct();
-            List<AnimalitoEntry> animals = (activeProd != null && activeProd.animals != null && activeProd.animals.Count > 0)
-                ? activeProd.animals
-                : BuildFallback38Animals();
+            bool isTerminalBoard = IsTerminalBoardActive(activeProd);
+            List<AnimalitoEntry> animals = isTerminalBoard
+                ? ((activeProd != null && activeProd.animals != null && activeProd.animals.Count > 0)
+                    ? activeProd.animals
+                    : BuildTerminal100Entries())
+                : ((activeProd != null && activeProd.animals != null && activeProd.animals.Count > 0)
+                    ? activeProd.animals
+                    : BuildFallback38Animals());
 
             bool hasAnyImage = false;
-            foreach (AnimalitoEntry a in animals)
+            if (!isTerminalBoard)
             {
-                if (!string.IsNullOrWhiteSpace(a.image_url))
+                foreach (AnimalitoEntry a in animals)
                 {
-                    hasAnyImage = true;
-                    break;
+                    if (!string.IsNullOrWhiteSpace(a.image_url))
+                    {
+                        hasAnyImage = true;
+                        break;
+                    }
                 }
             }
 
             if (_lblBoardProductInfo != null)
             {
-                string prodLabel = activeProd != null ? activeProd.name : "Tablero Estándar";
-                _lblBoardProductInfo.Text = prodLabel + " · " + animals.Count + " figuras";
+                string prodLabel = activeProd != null
+                    ? activeProd.name
+                    : (isTerminalBoard ? "Terminales (00-99)" : "Tablero Estándar");
+                _lblBoardProductInfo.Text = prodLabel + " · " + animals.Count + (isTerminalBoard ? " terminales" : " figuras");
             }
 
             _tblZeroRow.SuspendLayout();
@@ -3301,6 +3370,7 @@ namespace MHplayTaquilla
             _tblZeroRow.ColumnStyles.Clear();
             _tblAnimals.SuspendLayout();
             _tblAnimals.Controls.Clear();
+            _tblAnimals.ColumnStyles.Clear();
             _tblAnimals.RowStyles.Clear();
 
             var zeroList = new List<AnimalitoEntry>();
@@ -3308,7 +3378,7 @@ namespace MHplayTaquilla
 
             foreach (AnimalitoEntry a in animals)
             {
-                if (a.number == "0" || a.number == "00")
+                if (!isTerminalBoard && (a.number == "0" || a.number == "00"))
                 {
                     if (zeroList.Count < 2)
                     {
@@ -3338,7 +3408,7 @@ namespace MHplayTaquilla
                 _tblZeroRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
                 _tblZeroRow.Height = hasAnyImage ? 76 : 50;
                 _tblZeroRow.Visible = true;
-                _tblZeroRow.Controls.Add(CreateAnimalTileButton(zeroList[0], hasAnyImage), 0, 0);
+                _tblZeroRow.Controls.Add(CreateAnimalTileButton(zeroList[0], hasAnyImage, false), 0, 0);
             }
             else
             {
@@ -3347,12 +3417,28 @@ namespace MHplayTaquilla
                 _tblZeroRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
                 _tblZeroRow.Height = hasAnyImage ? 76 : 50;
                 _tblZeroRow.Visible = true;
-                _tblZeroRow.Controls.Add(CreateAnimalTileButton(zeroList[0], hasAnyImage), 0, 0);
-                _tblZeroRow.Controls.Add(CreateAnimalTileButton(zeroList[1], hasAnyImage), 1, 0);
+                _tblZeroRow.Controls.Add(CreateAnimalTileButton(zeroList[0], hasAnyImage, false), 0, 0);
+                _tblZeroRow.Controls.Add(CreateAnimalTileButton(zeroList[1], hasAnyImage, false), 1, 0);
             }
 
-            int rows = (int)Math.Ceiling(mainList.Count / 3.0);
-            float rowHeight = hasAnyImage ? 78f : 48f;
+            int cols = isTerminalBoard ? 10 : 3;
+            _tblAnimals.ColumnCount = cols;
+            if (isTerminalBoard)
+            {
+                for (int c = 0; c < 10; c++)
+                {
+                    _tblAnimals.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 10f));
+                }
+            }
+            else
+            {
+                _tblAnimals.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
+                _tblAnimals.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
+                _tblAnimals.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.34f));
+            }
+
+            int rows = (int)Math.Ceiling(mainList.Count / (double)cols);
+            float rowHeight = isTerminalBoard ? 36f : (hasAnyImage ? 78f : 48f);
             _tblAnimals.RowCount = Math.Max(1, rows);
             for (int r = 0; r < rows; r++)
             {
@@ -3362,8 +3448,8 @@ namespace MHplayTaquilla
             for (int i = 0; i < mainList.Count; i++)
             {
                 AnimalitoEntry a = mainList[i];
-                Button b = CreateAnimalTileButton(a, hasAnyImage);
-                _tblAnimals.Controls.Add(b, i % 3, i / 3);
+                Button b = CreateAnimalTileButton(a, hasAnyImage, isTerminalBoard);
+                _tblAnimals.Controls.Add(b, i % cols, i / cols);
             }
 
             _tblZeroRow.ResumeLayout();
@@ -3644,11 +3730,15 @@ namespace MHplayTaquilla
             RenderAnimalBoard();
         }
 
-        private Button CreateAnimalTileButton(AnimalitoEntry a, bool boardHasImages)
+        private Button CreateAnimalTileButton(AnimalitoEntry a, bool boardHasImages, bool isTerminalBoard = false)
         {
             int countInSlip = 0;
             foreach (DraftPlay p in _plays)
             {
+                if (isTerminalBoard && !string.Equals(p.GameTypeCode, "TERMINALES", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
                 if (p.AnimalNumber == a.number || (p.Selections != null && p.Selections.Contains(a.number)))
                 {
                     countInSlip++;
@@ -3672,21 +3762,35 @@ namespace MHplayTaquilla
                 ? Theme.AmberText
                 : (countInSlip > 0 ? Theme.Emerald : Color.FromArgb(46, 56, 80));
 
-            bool hasImage = !string.IsNullOrWhiteSpace(captured.image_url);
+            bool hasImage = !isTerminalBoard && !string.IsNullOrWhiteSpace(captured.image_url);
+
+            string btnText;
+            if (isTerminalBoard)
+            {
+                btnText = comboIdx >= 0
+                    ? (captured.number + Environment.NewLine + "#" + (comboIdx + 1))
+                    : (countInSlip > 0 ? (captured.number + Environment.NewLine + "x" + countInSlip) : captured.number);
+            }
+            else
+            {
+                btnText = hasImage ? "" : (captured.number + badgeText + Environment.NewLine + displayName);
+            }
 
             Button btn = new AnimalTileButton
             {
                 Dock = DockStyle.Fill,
                 Margin = new Padding(1),
-                Padding = hasImage ? new Padding(0) : new Padding(4, 2, 4, 2),
+                Padding = (hasImage || isTerminalBoard) ? new Padding(0) : new Padding(4, 2, 4, 2),
                 FlatStyle = FlatStyle.Flat,
                 UseCompatibleTextRendering = true,
-                TextAlign = ContentAlignment.MiddleLeft,
+                TextAlign = isTerminalBoard ? ContentAlignment.MiddleCenter : ContentAlignment.MiddleLeft,
                 BackColor = bg,
                 ForeColor = Color.White,
-                Font = new Font("Segoe UI", 8f, FontStyle.Bold),
+                Font = isTerminalBoard
+                    ? new Font("Consolas", (countInSlip > 0 || comboIdx >= 0) ? 7.8f : 9f, FontStyle.Bold)
+                    : new Font("Segoe UI", 8f, FontStyle.Bold),
                 Cursor = Cursors.Hand,
-                Text = hasImage ? "" : (captured.number + badgeText + Environment.NewLine + displayName)
+                Text = btnText
             };
             btn.FlatAppearance.BorderColor = border;
             btn.FlatAppearance.BorderSize = 1;
@@ -3819,6 +3923,10 @@ namespace MHplayTaquilla
                 {
                     ToggleComboBoardToken(captured.number);
                 }
+                else if (isTerminalBoard)
+                {
+                    AddTerminalPlays(new List<string> { captured.number });
+                }
                 else
                 {
                     AddAnimalPlays(new List<string> { captured.number });
@@ -3914,12 +4022,58 @@ namespace MHplayTaquilla
                     }
                 }
                 AddAnimalPlays(expanded);
+                _txtQuickNumber.Text = "";
+            }
+            else if (_centerMode == "triples")
+            {
+                var tripleTokens = new List<string>();
+                var terminalTokens = new List<string>();
+                foreach (string tok in tokens)
+                {
+                    string cleanTok = tok.Trim();
+                    if (cleanTok.Length == 3 && char.IsDigit(cleanTok[0]) && char.IsDigit(cleanTok[1]) && char.IsDigit(cleanTok[2]))
+                    {
+                        tripleTokens.Add(cleanTok);
+                    }
+                    else if (cleanTok.Length == 2 && char.IsDigit(cleanTok[0]) && char.IsDigit(cleanTok[1]))
+                    {
+                        terminalTokens.Add(cleanTok);
+                    }
+                    else
+                    {
+                        _lblPosFeedback.ForeColor = Theme.RoseText;
+                        _lblPosFeedback.Text = "En Triples usa 3 digitos para Triple (ej: 234, 001) o 2 digitos para Terminal (ej: 34).";
+                        _txtQuickNumber.Focus();
+                        return;
+                    }
+                }
+
+                if (tripleTokens.Count > 0)
+                {
+                    AddAnimalPlays(tripleTokens);
+                }
+                bool termAdded = true;
+                if (terminalTokens.Count > 0)
+                {
+                    termAdded = AddTerminalPlays(terminalTokens);
+                }
+                if (tripleTokens.Count > 0 || termAdded)
+                {
+                    _txtQuickNumber.Text = "";
+                }
+            }
+            else if (_centerMode == "terminales")
+            {
+                if (AddTerminalPlays(new List<string>(tokens)))
+                {
+                    _txtQuickNumber.Text = "";
+                }
             }
             else
             {
                 AddAnimalPlays(new List<string>(tokens));
+                _txtQuickNumber.Text = "";
             }
-            _txtQuickNumber.Text = "";
 
             if (_terminalAutoActive && _centerMode == "triples")
             {
@@ -4152,6 +4306,178 @@ namespace MHplayTaquilla
             UpdateComboBuilderUi();
             RenderAnimalBoard();
             return added > 0 && firstError == null;
+        }
+
+        private List<DrawOption> ResolveLinkedTerminalDraws(List<DrawOption> sourceDraws, out List<string> missingNames)
+        {
+            var resolved = new List<DrawOption>();
+            var addedKeys = new HashSet<string>();
+            missingNames = new List<string>();
+            var missingSeen = new HashSet<string>();
+
+            foreach (DrawOption opt in sourceDraws)
+            {
+                if (opt == null || opt.Product == null) continue;
+                if (FormatHelpers.IsTerminalProduct(opt.Product))
+                {
+                    if (addedKeys.Add(opt.Key)) resolved.Add(opt);
+                    continue;
+                }
+
+                if (FormatHelpers.IsTripleProduct(opt.Product) && !FormatHelpers.IsTripletaProduct(opt.Product))
+                {
+                    DrawOption match = null;
+                    string fallbackCode = "T" + (opt.Product.code ?? "");
+                    foreach (DrawOption cand in _allDrawOptions)
+                    {
+                        if (cand.Closed || cand.Product == null) continue;
+                        if (!FormatHelpers.IsTerminalProduct(cand.Product)) continue;
+                        if (!string.Equals(cand.DrawTime, opt.DrawTime, StringComparison.Ordinal)) continue;
+                        if ((cand.Product.producto_referencia_id.HasValue && cand.Product.producto_referencia_id.Value == opt.Product.id) ||
+                            string.Equals(cand.Product.code, fallbackCode, StringComparison.OrdinalIgnoreCase))
+                        {
+                            match = cand;
+                            break;
+                        }
+                    }
+
+                    if (match != null)
+                    {
+                        if (addedKeys.Add(match.Key)) resolved.Add(match);
+                    }
+                    else
+                    {
+                        string missLabel = opt.Product.name + " (" + FormatHelpers.FormatDrawTime12h(opt.DrawTime) + ")";
+                        if (missingSeen.Add(missLabel)) missingNames.Add(missLabel);
+                    }
+                }
+            }
+            return resolved;
+        }
+
+        private bool AddTerminalPlays(List<string> rawTerminals)
+        {
+            _lblPosFeedback.Text = "";
+
+            List<DrawOption> selectedDraws = GetSelectedOpenDraws();
+            if (selectedDraws.Count == 0)
+            {
+                _lblPosFeedback.ForeColor = Theme.RoseText;
+                _lblPosFeedback.Text = "Marca al menos un sorteo de Triple o Terminal abierto en la lista.";
+                return false;
+            }
+
+            List<string> missingLinked;
+            List<DrawOption> terminalDraws = ResolveLinkedTerminalDraws(selectedDraws, out missingLinked);
+            if (terminalDraws.Count == 0)
+            {
+                _lblPosFeedback.ForeColor = Theme.RoseText;
+                if (missingLinked.Count > 0)
+                {
+                    _lblPosFeedback.Text = "No hay producto Terminal activo/abierto para: " + string.Join(", ", missingLinked.ToArray()) + ". Ejecuta el SQL 033 o activa la loteria Terminal.";
+                }
+                else
+                {
+                    _lblPosFeedback.Text = "Selecciona un sorteo de Triple o Terminal abierto para jugar Terminales.";
+                }
+                return false;
+            }
+
+            double amt;
+            if (!double.TryParse(_txtAmount.Text.Replace(',', '.'), NumberStyles.Any, CultureInfo.InvariantCulture, out amt) || amt <= 0)
+            {
+                _lblPosFeedback.ForeColor = Theme.RoseText;
+                _lblPosFeedback.Text = "Ingresa un monto valido mayor a 0.";
+                return false;
+            }
+
+            var normList = new List<string>();
+            foreach (string r in rawTerminals)
+            {
+                string norm = FormatHelpers.NormalizeTerminalNumber(r);
+                if (!FormatHelpers.IsValidTerminal2Digits(norm))
+                {
+                    _lblPosFeedback.ForeColor = Theme.RoseText;
+                    _lblPosFeedback.Text = "Terminal invalido (" + r + "). Usa 2 digitos de 00 a 99 (ej: 34).";
+                    return false;
+                }
+                normList.Add(norm);
+            }
+
+            if (normList.Count == 0)
+            {
+                _lblPosFeedback.ForeColor = Theme.RoseText;
+                _lblPosFeedback.Text = "Ingresa al menos un terminal de 2 digitos (00-99).";
+                return false;
+            }
+
+            string curr = (_cmbCurrency.SelectedItem != null) ? _cmbCurrency.SelectedItem.ToString() : "Bs.";
+            string dateIso = _dtpPosDate.Value.ToString("yyyy-MM-dd");
+            string firstError = null;
+            int added = 0;
+
+            foreach (string termNum in normList)
+            {
+                foreach (DrawOption opt in terminalDraws)
+                {
+                    LotteryProduct prod = opt.Product;
+                    string key = prod.id + "-" + dateIso + "-" + opt.DrawTime + "-" + termNum;
+                    DraftPlay existing = _plays.Find(delegate(DraftPlay p) { return p.Key == key; });
+                    double alreadyInSlip = existing != null ? existing.Amount : 0;
+                    double effectiveMax = GetEffectiveMaxBet(prod, termNum);
+                    if (amt < prod.min_bet || (alreadyInSlip + amt) > effectiveMax)
+                    {
+                        if (firstError == null) firstError = prod.code + " Terminal #" + termNum + ": tope " + prod.min_bet + " a " + effectiveMax;
+                        continue;
+                    }
+
+                    if (existing != null)
+                    {
+                        existing.Amount = Math.Round(existing.Amount + amt, 2);
+                    }
+                    else
+                    {
+                        _plays.Add(new DraftPlay
+                        {
+                            Key = key,
+                            ProductId = prod.id,
+                            ProductName = prod.name,
+                            ProductCode = prod.code,
+                            GameTypeCode = "TERMINALES",
+                            GameTypeName = FormatHelpers.GetProductGameTypeLabel(prod),
+                            Selections = new List<string> { termNum },
+                            DrawDate = dateIso,
+                            DrawTime = opt.DrawTime,
+                            AnimalNumber = termNum,
+                            AnimalName = "Terminal " + termNum,
+                            Amount = Math.Round(amt, 2),
+                            PayoutMultiplier = prod.payout_multiplier,
+                            Currency = curr
+                        });
+                    }
+                    added++;
+                }
+            }
+
+            if (firstError != null && added == 0)
+            {
+                _lblPosFeedback.ForeColor = Theme.RoseText;
+                _lblPosFeedback.Text = firstError;
+            }
+            else if (firstError != null)
+            {
+                _lblPosFeedback.ForeColor = Theme.AmberText;
+                _lblPosFeedback.Text = firstError;
+            }
+            else if (added > 0)
+            {
+                _lblPosFeedback.ForeColor = Theme.EmeraldText;
+                _lblPosFeedback.Text = "Terminal(es) agregado(s): " + string.Join(", ", normList.ToArray()) + " (" + added + " jugada" + (added > 1 ? "s" : "") + ").";
+            }
+
+            RefreshSlipGrid();
+            RenderAnimalBoard();
+            return added > 0;
         }
 
         private void AddAnimalPlays(List<string> rawNumbers)

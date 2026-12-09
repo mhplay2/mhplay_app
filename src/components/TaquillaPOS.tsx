@@ -83,9 +83,14 @@ interface TaquillaPOSProps {
   onOpenResultsTab?: () => void;
 }
 
-type CenterMode = 'animalitos' | 'triples' | 'tripleta' | 'otros';
+type CenterMode = 'animalitos' | 'triples' | 'terminales' | 'tripleta' | 'otros';
 type TripleSpecialMode = '' | 'serie' | 'permuta' | 'punta_cola' | 'barrida' | 'terminales' | 'extremo';
 type QuickModalMode = 'resultados' | 'anula' | 'pagar' | 'traer' | null;
+
+const TERMINAL_100_ENTRIES: AnimalitoEntry[] = Array.from({length: 100}, (_, i) => {
+  const num = String(i).padStart(2, '0');
+  return {number: num, name: `Terminal ${num}`};
+});
 
 function getTimePeriod(time24: string): 'M' | 'T' | 'N' {
   const hour = Number.parseInt(time24.split(':')[0] ?? '12', 10);
@@ -353,6 +358,9 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
   const productMatchesMode = useCallback((product: LotteryProduct, mode: CenterMode): boolean => {
     if (mode === 'tripleta') return isTripletaProduct(product);
     if (mode === 'triples') return isTripleProduct(product) && !isTripletaProduct(product);
+    if (mode === 'terminales') {
+      return !isTripletaProduct(product) && !isTripleProduct(product) && isTerminalProduct(product);
+    }
     if (mode === 'animalitos') {
       return (
         !isTripletaProduct(product) &&
@@ -364,9 +372,18 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
     return (
       !isTripletaProduct(product) &&
       !isTripleProduct(product) &&
-      (isTerminalProduct(product) || getProductGameTypeCode(product) !== 'ANIMALITOS')
+      !isTerminalProduct(product) &&
+      getProductGameTypeCode(product) !== 'ANIMALITOS'
     );
   }, []);
+
+  const terminalModeProducts = useMemo(
+    () =>
+      activeProducts
+        .filter((p) => productMatchesMode(p, 'terminales'))
+        .sort((a, b) => a.name.localeCompare(b.name, 'es')),
+    [activeProducts, productMatchesMode]
+  );
 
   const otherModeProducts = useMemo(
     () =>
@@ -557,12 +574,12 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
             setAnimalInput(joined);
             setFeedback({
               type: 'success',
-              text: `[F9 Terminales] Terminales de tus triples en juego: ${joined} · Presiona Enter o [+] para jugar.`,
+              text: `[F9 Terminales] Terminales de tus triples: ${joined} · Presiona Enter o [+] para jugar al Terminal.`,
             });
           } else {
             setFeedback({
               type: 'error',
-              text: '[F9 Terminales] No hay triples en juego en el ticket. Juega triples o ingresa terminales (ej: 25,35,98).',
+              text: '[F9 Terminales] Ingresa terminales de 2 dígitos (ej: 34 o 25,35) para jugar al Terminal (60x).',
             });
           }
         } else {
@@ -636,17 +653,50 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
   const boardModel = useMemo(() => {
     const filteredProduct =
       filterProductId !== 'all'
-        ? activeProducts.find((p) => p.id === filterProductId && p.animals.length > 0) ?? null
+        ? activeProducts.find((p) => p.id === filterProductId) ?? null
         : null;
     const selectedProducts = selectedDrawOptions.map((o) => o.product);
-    const selectedWithAnimals = selectedProducts.filter((p) => p.animals.length > 0);
     const lastSelectedProduct =
+      lastInteractedProductId !== null
+        ? selectedProducts.find((p) => p.id === lastInteractedProductId) ?? null
+        : null;
+    const activeTerminalProd =
+      (filteredProduct && isTerminalProduct(filteredProduct) ? filteredProduct : null) ??
+      (lastSelectedProduct && isTerminalProduct(lastSelectedProduct) ? lastSelectedProduct : null) ??
+      selectedProducts.find((p) => isTerminalProduct(p)) ??
+      openDrawOptions.find((o) => isTerminalProduct(o.product))?.product ??
+      terminalModeProducts[0] ??
+      null;
+
+    const isTerminalBoard =
+      centerMode === 'terminales' ||
+      (filteredProduct !== null && isTerminalProduct(filteredProduct) && filteredProduct.animals.length === 0) ||
+      (selectedProducts.length > 0 &&
+        selectedProducts.every((p) => isTerminalProduct(p) && p.animals.length === 0));
+
+    if (isTerminalBoard) {
+      return {
+        isTerminalBoard: true,
+        productName: activeTerminalProd?.name ?? 'Terminales (00–99)',
+        exactCount: TERMINAL_100_ENTRIES.length,
+        hasImages: false,
+        zero: null,
+        doubleZero: null,
+        mainEntries: TERMINAL_100_ENTRIES,
+        comodines: [] as AnimalitoEntry[],
+      };
+    }
+
+    const filteredWithAnimals =
+      filteredProduct && filteredProduct.animals.length > 0 ? filteredProduct : null;
+    const selectedWithAnimals = selectedProducts.filter((p) => p.animals.length > 0);
+    const lastSelectedWithAnimals =
       lastInteractedProductId !== null
         ? selectedWithAnimals.find((p) => p.id === lastInteractedProductId) ?? null
         : null;
     const prioritizedProduct =
-      filteredProduct ??
-      lastSelectedProduct ??
+      filteredWithAnimals ??
+      lastSelectedWithAnimals ??
       selectedWithAnimals[0] ??
       openDrawOptions.find((o) => o.product.animals.length > 0)?.product ??
       activeProducts.find((p) => p.animals.length > 0) ??
@@ -669,6 +719,7 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
     const hasImages = baseSource.some((a) => Boolean(a.image_url?.trim()));
 
     return {
+      isTerminalBoard: false,
       productName: prioritizedProduct?.name ?? 'Tablero',
       exactCount: baseSource.length,
       hasImages,
@@ -677,7 +728,15 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
       mainEntries: numericEntries,
       comodines,
     };
-  }, [selectedDrawOptions, openDrawOptions, activeProducts, filterProductId, lastInteractedProductId]);
+  }, [
+    centerMode,
+    selectedDrawOptions,
+    openDrawOptions,
+    activeProducts,
+    terminalModeProducts,
+    filterProductId,
+    lastInteractedProductId,
+  ]);
 
   const toggleDrawKey = (key: string) => {
     const opt = allDrawOptions.find((o) => o.key === key);
@@ -1147,6 +1206,165 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
     ]
   );
 
+  const resolveLinkedTerminalDraws = useCallback(
+    (sourceDraws: DrawOption[]): {draws: DrawOption[]; missing: string[]} => {
+      const draws: DrawOption[] = [];
+      const seenKeys = new Set<string>();
+      const missing: string[] = [];
+
+      for (const opt of sourceDraws) {
+        if (isTerminalProduct(opt.product) && !opt.closed) {
+          if (!seenKeys.has(opt.key)) {
+            seenKeys.add(opt.key);
+            draws.push(opt);
+          }
+          continue;
+        }
+        if (isTripleProduct(opt.product)) {
+          const linked =
+            allDrawOptions.find(
+              (cand) =>
+                !cand.closed &&
+                isTerminalProduct(cand.product) &&
+                cand.draw_time === opt.draw_time &&
+                cand.product.producto_referencia_id === opt.product.id
+            ) ??
+            allDrawOptions.find(
+              (cand) =>
+                !cand.closed &&
+                isTerminalProduct(cand.product) &&
+                cand.draw_time === opt.draw_time &&
+                cand.product.code.toUpperCase() === `T${opt.product.code.toUpperCase()}`
+            );
+
+          if (linked) {
+            if (!seenKeys.has(linked.key)) {
+              seenKeys.add(linked.key);
+              draws.push(linked);
+            }
+          } else {
+            missing.push(`${opt.product.name} (${formatDrawTime12h(opt.draw_time)})`);
+          }
+        }
+      }
+
+      return {draws, missing};
+    },
+    [allDrawOptions]
+  );
+
+  const addTerminalPlays = useCallback(
+    (rawTerminals: string[]) => {
+      setFeedback(null);
+      if (selectedDrawOptions.length === 0) {
+        setFeedback({type: 'error', text: 'Marca al menos un sorteo de Triple o Terminal en la lista.'});
+        return false;
+      }
+
+      const amt = Number(amountInput);
+      if (!Number.isFinite(amt) || amt <= 0) {
+        setFeedback({type: 'error', text: 'Ingresa un monto válido mayor a 0.'});
+        return false;
+      }
+
+      const {draws: terminalDraws, missing} = resolveLinkedTerminalDraws(selectedDrawOptions);
+      if (terminalDraws.length === 0) {
+        setFeedback({
+          type: 'error',
+          text:
+            missing.length > 0
+              ? `No hay producto Terminal activo/abierto para ${missing[0]}. Actívalo en Productos o ejecuta el SQL 033.`
+              : 'Selecciona un sorteo de Triple con Terminal habilitado o cambia a la pestaña Terminales.',
+        });
+        return false;
+      }
+
+      const errors: string[] = [];
+      const additions: DraftPlay[] = [];
+      const addedNums: string[] = [];
+
+      for (const rawTok of rawTerminals) {
+        const clean = rawTok.trim();
+        let termNum = clean;
+        if (/^\d$/.test(termNum)) termNum = `0${termNum}`;
+        if (!/^\d{2}$/.test(termNum)) {
+          errors.push(`Terminal inválido (${rawTok}). Usa 2 dígitos entre 00 y 99.`);
+          continue;
+        }
+        for (const drawOpt of terminalDraws) {
+          const prod = drawOpt.product;
+          const playKey = `${prod.id}-${drawDate}-${drawOpt.draw_time}-${termNum}`;
+          const alreadyInSlip = plays.find((p) => p.key === playKey)?.amount ?? 0;
+          const maxBet = getEffectiveMaxBet(prod, termNum);
+          if (amt < prod.min_bet || alreadyInSlip + amt > maxBet) {
+            errors.push(`${prod.code} #${termNum}: monto permitido ${prod.min_bet} a ${maxBet}`);
+            continue;
+          }
+          additions.push({
+            key: playKey,
+            product_id: prod.id,
+            product_name: prod.name,
+            product_code: prod.code,
+            game_type_code: 'TERMINALES',
+            game_type_name: 'Terminales',
+            selections: [termNum],
+            draw_date: drawDate,
+            draw_time: drawOpt.draw_time,
+            animal_number: termNum,
+            animal_name: `Terminal ${termNum}`,
+            amount: Math.round(amt * 100) / 100,
+            payout_multiplier: prod.payout_multiplier,
+            currency: currencyOverride || prod.currency,
+          });
+          if (!addedNums.includes(termNum)) addedNums.push(termNum);
+        }
+      }
+
+      if (additions.length > 0) {
+        setPlays((prev) => {
+          const next = [...prev];
+          for (const add of additions) {
+            const idx = next.findIndex((p) => p.key === add.key);
+            if (idx >= 0) {
+              next[idx] = {
+                ...next[idx],
+                amount: Math.round((next[idx].amount + add.amount) * 100) / 100,
+              };
+            } else {
+              next.push(add);
+            }
+          }
+          return next;
+        });
+      }
+
+      if (errors.length > 0) {
+        setFeedback({type: 'error', text: errors[0]});
+      } else if (missing.length > 0 && additions.length > 0) {
+        setFeedback({
+          type: 'error',
+          text: `Terminal #${addedNums.join(', #')} agregado, pero falta producto Terminal para ${missing[0]}.`,
+        });
+      } else if (additions.length > 0) {
+        setFeedback({
+          type: 'success',
+          text: `Terminal #${addedNums.join(', #')} agregado (${terminalDraws[0].product.name} · ${terminalDraws[0].product.payout_multiplier}x).`,
+        });
+      }
+
+      return additions.length > 0;
+    },
+    [
+      selectedDrawOptions,
+      amountInput,
+      resolveLinkedTerminalDraws,
+      drawDate,
+      plays,
+      getEffectiveMaxBet,
+      currencyOverride,
+    ]
+  );
+
   const expandTripleSpecialTokens = (
     raw: string,
     mode: TripleSpecialMode
@@ -1309,6 +1527,14 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
         });
         return;
       }
+      if (tripleSpecialMode === 'terminales') {
+        const ok = addTerminalPlays(res.triples);
+        if (ok) {
+          setAnimalInput('');
+        }
+        animalInputRef.current?.focus();
+        return;
+      }
       addAnimalPlay(res.triples);
       if (terminalAutoActive) {
         generateRandomTerminal();
@@ -1358,6 +1584,34 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
       }
       addAnimalPlay(expanded);
       generateRandomTerminal();
+      return;
+    }
+
+    if (centerMode === 'triples') {
+      const tripleTokens: string[] = [];
+      const terminalTokens: string[] = [];
+      for (const tok of tokens) {
+        if (/^\d{3}$/.test(tok)) {
+          tripleTokens.push(tok);
+        } else if (/^\d{2}$/.test(tok)) {
+          terminalTokens.push(tok);
+        } else {
+          setFeedback({
+            type: 'error',
+            text: `En Triples usa 3 dígitos para Triple (ej: 234, 001) o 2 dígitos para Terminal (ej: 34). ("${tok}" no es válido).`,
+          });
+          animalInputRef.current?.focus();
+          return;
+        }
+      }
+      if (tripleTokens.length > 0) {
+        addAnimalPlay(tripleTokens);
+      }
+      if (terminalTokens.length > 0) {
+        addTerminalPlays(terminalTokens);
+      }
+      setAnimalInput('');
+      animalInputRef.current?.focus();
       return;
     }
 
@@ -1676,6 +1930,9 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
               [
                 {id: 'animalitos', label: 'Animalitos'},
                 {id: 'triples', label: 'Triples'},
+                ...(terminalModeProducts.length > 0
+                  ? [{id: 'terminales' as CenterMode, label: 'Terminales'}]
+                  : []),
                 {id: 'tripleta', label: 'Tripleta'},
                 ...(otherModeProducts.length > 0
                   ? [{id: 'otros' as CenterMode, label: 'Otros'}]
@@ -1803,7 +2060,9 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
                   isComboModeActive
                     ? 'Ej: 05 12 24'
                     : centerMode === 'triples'
-                    ? 'Triple (ej. 123)'
+                    ? 'Triple (234) o Term (34)'
+                    : centerMode === 'terminales'
+                    ? 'Terminal (ej. 34)'
                     : 'No. (0, 05, 12)'
                 }
                 className="min-h-[44px] w-full rounded-lg border border-white/15 bg-[#111524] px-3 font-mono text-base font-bold text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
@@ -1946,8 +2205,8 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
                   {id: 'permuta', label: 'Permuta'},
                   {id: 'punta_cola', label: 'Punta y Cola'},
                   {id: 'barrida', label: 'Barrida'},
-                  {id: 'terminal_auto', label: terminalAutoActive ? 'Auto: Activo' : 'Terminal Auto'},
-                  {id: 'terminales', label: 'Terminales'},
+                  {id: 'terminal_auto', label: terminalAutoActive ? 'Serie Auto: Activa' : 'Serie Term. Auto'},
+                  {id: 'terminales', label: 'Terminales (00-99)'},
                   {id: 'extremo', label: 'Extremo'},
                 ] as const
               ).map((btn) => {
@@ -1980,10 +2239,10 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
                 : tripleSpecialMode === 'barrida'
                 ? 'Barrida: escribe un rango (ej: 100-110) o decena (12).'
                 : tripleSpecialMode === 'terminales'
-                ? 'Terminales: extrae o juega terminales de 2 dígitos.'
+                ? 'Terminales (60x): escribe 2 dígitos (ej: 34) para apostar al Terminal.'
                 : tripleSpecialMode === 'extremo'
                 ? 'Extremo: escribe 2 dígitos extremos (ej: 1 3).'
-                : 'Modo directo: escribe el triple (ej: 123) arriba y toca Agregar.'}
+                : 'Triples: 3 dígitos (234) = Triple · 2 dígitos (34) = Terminal.'}
             </div>
           </section>
         ) : (
@@ -2025,7 +2284,7 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
             <div className="flex items-center justify-between text-xs text-slate-300">
               <span className="truncate font-bold text-white">{boardModel.productName}</span>
               <span className="shrink-0 font-mono text-[11px] text-emerald-300 tabular-nums">
-                {boardModel.exactCount} figuras
+                {boardModel.exactCount} {boardModel.isTerminalBoard ? 'terminales' : 'figuras'}
               </span>
             </div>
 
@@ -2186,8 +2445,8 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
               </div>
             )}
 
-            {/* Main 3-Column Touch Grid */}
-            <div className="grid grid-cols-3 gap-1.5">
+            {/* Main Touch Grid (5-col for 00-99 Terminals, 3-col for Animalitos) */}
+            <div className={boardModel.isTerminalBoard ? 'grid grid-cols-5 gap-1.5' : 'grid grid-cols-3 gap-1.5'}>
               {boardModel.mainEntries.map((animal) => {
                 const count = countAnimalInSlip(animal.number);
                 const comboIdx = comboSlots.indexOf(animal.number);
@@ -2197,10 +2456,12 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
                     key={animal.number}
                     type="button"
                     onClick={() => handleBoardClick(animal.number)}
-                    className={`relative flex min-h-[54px] transition-colors active:scale-[0.97] ${
-                      hasImg
-                        ? 'flex-col items-center justify-center rounded-xl border px-1.5 py-2 text-center'
-                        : 'items-center justify-between rounded-xl border px-2.5 py-2 text-left'
+                    className={`relative flex transition-colors active:scale-[0.97] ${
+                      boardModel.isTerminalBoard
+                        ? 'min-h-[44px] flex-col items-center justify-center rounded-xl border px-1 py-1.5 text-center'
+                        : hasImg
+                        ? 'min-h-[54px] flex-col items-center justify-center rounded-xl border px-1.5 py-2 text-center'
+                        : 'min-h-[54px] items-center justify-between rounded-xl border px-2.5 py-2 text-left'
                     } ${
                       comboIdx >= 0
                         ? 'border-amber-400 bg-amber-500/20 text-white'
@@ -2209,7 +2470,24 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
                         : 'border-white/10 bg-[#182032] text-slate-100'
                     }`}
                   >
-                    {hasImg ? (
+                    {boardModel.isTerminalBoard ? (
+                      <>
+                        <span className="font-mono text-sm font-extrabold leading-none text-white tabular-nums">
+                          {animal.number}
+                        </span>
+                        {comboIdx >= 0 ? (
+                          <span className="mt-0.5 font-mono text-[9px] font-extrabold text-amber-300">
+                            #{comboIdx + 1}
+                          </span>
+                        ) : (
+                          count > 0 && (
+                            <span className="mt-0.5 font-mono text-[9px] font-extrabold text-emerald-300 tabular-nums">
+                              x{count}
+                            </span>
+                          )
+                        )}
+                      </>
+                    ) : hasImg ? (
                       <>
                         <div className="h-9 w-9 overflow-hidden rounded-full border border-indigo-400/50 bg-[#0d1322]">
                           <img
@@ -2333,12 +2611,12 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
                 {id: 'barrida', label: 'Barrida', hotkey: 'F6', icon: '⇉'},
                 {
                   id: 'terminal_auto',
-                  label: 'Terminal Auto',
+                  label: 'Serie Term. Auto',
                   hotkey: 'F7',
                   icon: 'T.',
-                  subtitle: terminalAutoActive ? 'Activo' : 'Inactivo',
+                  subtitle: terminalAutoActive ? 'Activo (10 triples 0XX..9XX)' : 'Inactivo (0XX..9XX)',
                 },
-                {id: 'terminales', label: 'Terminales', hotkey: 'F9', icon: '◎'},
+                {id: 'terminales', label: 'Terminales (00-99)', hotkey: 'F9', icon: '◎'},
                 {id: 'extremo', label: 'Extremo', hotkey: 'F11', icon: '⟷'},
               ] as const
             ).map((btn) => {
@@ -2391,12 +2669,12 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
                 : tripleSpecialMode === 'barrida'
                 ? '[F6 Barrida] Ej: 100-110 o 12'
                 : tripleSpecialMode === 'terminales'
-                ? '[F9 Terminales] Terminales de triples en juego (ej: 25,35,98)'
+                ? '[F9 Terminales] Apuesta 2 dígitos al Terminal (60x)'
                 : tripleSpecialMode === 'extremo'
                 ? '[F11 Extremo] Ej: 1 3 o 1X3'
                 : terminalAutoActive
-                ? '[F7 Terminal Auto] Activo · Enter agrega'
-                : 'Modo Triples · Vender ticket con [F12]'}
+                ? '[F7 Serie Term. Auto] Activo · Genera 10 triples 0XX..9XX'
+                : 'Triples: 3 dígitos (234) = Triple · 2 dígitos (34) = Terminal'}
             </span>
             {tripleSpecialMode && (
               <button
@@ -2414,7 +2692,12 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
           <div className="mb-1.5 flex items-center justify-between gap-2 rounded-md border border-white/10 bg-[#151c2e] px-2.5 py-1 text-[11px]">
             <span className="truncate font-bold text-slate-100">{boardModel.productName}</span>
             <span className="shrink-0 font-mono font-semibold text-emerald-300 tabular-nums">
-              {boardModel.exactCount} {boardModel.exactCount === 1 ? 'figura' : 'figuras'}
+              {boardModel.exactCount}{' '}
+              {boardModel.isTerminalBoard
+                ? 'terminales'
+                : boardModel.exactCount === 1
+                ? 'figura'
+                : 'figuras'}
             </span>
           </div>
 
@@ -2565,9 +2848,9 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
           </div>
         )}
 
-        {/* Exact product grid (01..N) */}
+        {/* Exact product grid (10-col for 00-99 Terminals, 3-col for Animalitos) */}
         <div className="max-h-[600px] flex-1 overflow-y-auto pr-0.5">
-          <div className="grid grid-cols-3 gap-1">
+          <div className={boardModel.isTerminalBoard ? 'grid grid-cols-10 gap-1' : 'grid grid-cols-3 gap-1'}>
             {boardModel.mainEntries.map((animal) => {
               const count = countAnimalInSlip(animal.number);
               const comboIdx = comboSlots.indexOf(animal.number);
@@ -2575,75 +2858,94 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
               return (
                 <button
                   key={animal.number}
-                  type="button"
-                  onClick={() => handleBoardClick(animal.number)}
-                  className={`relative flex transition-colors ${
-                    hasImg
-                      ? 'flex-col items-center justify-center rounded-lg border px-1.5 py-1.5 text-center'
-                      : 'items-center justify-between rounded border px-2 py-1.5 text-left'
-                  } ${
-                    comboIdx >= 0
-                      ? 'border-amber-400 bg-amber-500/20 text-white ring-1 ring-amber-400/50'
-                      : count > 0
-                      ? 'border-emerald-400 bg-emerald-500/20 text-white'
-                      : 'border-white/10 bg-[#182032] text-slate-100 hover:border-emerald-400/50 hover:bg-[#1f2940]'
-                  }`}
-                >
-                  {hasImg ? (
-                    <>
-                      <span className="max-w-full truncate text-[9px] font-bold uppercase leading-tight tracking-wide text-indigo-200">
-                        {animal.name}
-                      </span>
-                      <div className="my-1 h-10 w-10 overflow-hidden rounded-full border-2 border-indigo-400/55 bg-[#0d1322] shadow-sm">
-                        <img
-                          src={animal.image_url!}
-                          alt={animal.name}
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover"
-                        />
-                      </div>
-                      <span className="font-mono text-xs font-extrabold leading-none text-white tabular-nums">
-                        {animal.number}
-                      </span>
-                      {comboIdx >= 0 ? (
-                        <span className="absolute right-1 top-1 rounded bg-amber-400 px-1 py-0.5 font-mono text-[9px] font-extrabold text-slate-950">
-                          #{comboIdx + 1}
-                        </span>
-                      ) : (
-                        count > 0 && (
-                          <span className="absolute right-1 top-1 font-mono text-[10px] font-extrabold text-emerald-300 tabular-nums">
-                            x{count}
-                          </span>
-                        )
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <div className="min-w-0">
-                        <div className="font-mono text-sm font-extrabold leading-tight text-white tabular-nums">
+                    type="button"
+                    onClick={() => handleBoardClick(animal.number)}
+                    className={`relative flex transition-colors ${
+                      boardModel.isTerminalBoard
+                        ? 'flex-col items-center justify-center rounded border px-1 py-1.5 text-center'
+                        : hasImg
+                        ? 'flex-col items-center justify-center rounded-lg border px-1.5 py-1.5 text-center'
+                        : 'items-center justify-between rounded border px-2 py-1.5 text-left'
+                    } ${
+                      comboIdx >= 0
+                        ? 'border-amber-400 bg-amber-500/20 text-white ring-1 ring-amber-400/50'
+                        : count > 0
+                        ? 'border-emerald-400 bg-emerald-500/20 text-white'
+                        : 'border-white/10 bg-[#182032] text-slate-100 hover:border-emerald-400/50 hover:bg-[#1f2940]'
+                    }`}
+                  >
+                    {boardModel.isTerminalBoard ? (
+                      <>
+                        <span className="font-mono text-xs font-extrabold leading-none text-white tabular-nums">
                           {animal.number}
-                        </div>
-                        <div className="truncate text-[10px] font-medium leading-tight text-slate-300">
-                          {animal.name}
-                        </div>
-                      </div>
-                      {comboIdx >= 0 ? (
-                        <span className="ml-1 shrink-0 rounded bg-amber-400 px-1 py-0.5 font-mono text-[9px] font-extrabold text-slate-950">
-                          #{comboIdx + 1}
                         </span>
-                      ) : (
-                        count > 0 && (
-                          <span className="ml-1 shrink-0 font-mono text-[10px] font-extrabold text-emerald-300 tabular-nums">
-                            x{count}
+                        {comboIdx >= 0 ? (
+                          <span className="mt-0.5 rounded bg-amber-400 px-1 py-0.5 font-mono text-[8px] font-extrabold text-slate-950">
+                            #{comboIdx + 1}
                           </span>
-                        )
-                      )}
-                    </>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+                        ) : (
+                          count > 0 && (
+                            <span className="mt-0.5 font-mono text-[9px] font-extrabold text-emerald-300 tabular-nums">
+                              x{count}
+                            </span>
+                          )
+                        )}
+                      </>
+                    ) : hasImg ? (
+                      <>
+                        <span className="max-w-full truncate text-[9px] font-bold uppercase leading-tight tracking-wide text-indigo-200">
+                          {animal.name}
+                        </span>
+                        <div className="my-1 h-10 w-10 overflow-hidden rounded-full border-2 border-indigo-400/55 bg-[#0d1322] shadow-sm">
+                          <img
+                            src={animal.image_url!}
+                            alt={animal.name}
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
+                        <span className="font-mono text-xs font-extrabold leading-none text-white tabular-nums">
+                          {animal.number}
+                        </span>
+                        {comboIdx >= 0 ? (
+                          <span className="absolute right-1 top-1 rounded bg-amber-400 px-1 py-0.5 font-mono text-[9px] font-extrabold text-slate-950">
+                            #{comboIdx + 1}
+                          </span>
+                        ) : (
+                          count > 0 && (
+                            <span className="absolute right-1 top-1 font-mono text-[10px] font-extrabold text-emerald-300 tabular-nums">
+                              x{count}
+                            </span>
+                          )
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <div className="min-w-0">
+                          <div className="font-mono text-sm font-extrabold leading-tight text-white tabular-nums">
+                            {animal.number}
+                          </div>
+                          <div className="truncate text-[10px] font-medium leading-tight text-slate-300">
+                            {animal.name}
+                          </div>
+                        </div>
+                        {comboIdx >= 0 ? (
+                          <span className="ml-1 shrink-0 rounded bg-amber-400 px-1 py-0.5 font-mono text-[9px] font-extrabold text-slate-950">
+                            #{comboIdx + 1}
+                          </span>
+                        ) : (
+                          count > 0 && (
+                            <span className="ml-1 shrink-0 font-mono text-[10px] font-extrabold text-emerald-300 tabular-nums">
+                              x{count}
+                            </span>
+                          )
+                        )}
+                      </>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
         </div>
       </section>
       )}
@@ -2681,8 +2983,10 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
                     : tripleSpecialMode === 'extremo'
                     ? 'Extremo (1 3)'
                     : terminalAutoActive
-                    ? 'Auto (2 dig)'
-                    : 'Ej. 123'
+                    ? 'Auto (2 dig -> 10 triples)'
+                    : '234 (Triple) o 34 (Term)'
+                  : centerMode === 'terminales'
+                  ? 'Terminal 00-99 (ej. 34)'
                   : '0, 05, A, B'
               }
               className="w-full min-w-0 rounded-md border border-indigo-300/60 bg-[#252a42] px-2.5 py-2 font-mono text-base font-bold text-white placeholder:text-slate-400 focus:border-white focus:outline-none"
@@ -2733,6 +3037,9 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
                 [
                   {id: 'animalitos', label: 'Animalitos'},
                   {id: 'triples', label: 'Triples'},
+                  ...(terminalModeProducts.length > 0
+                    ? [{id: 'terminales' as CenterMode, label: 'Terminales'}]
+                    : []),
                   {id: 'tripleta', label: 'Tripleta'},
                   ...(otherModeProducts.length > 0
                     ? [{id: 'otros' as CenterMode, label: 'Otros'}]
