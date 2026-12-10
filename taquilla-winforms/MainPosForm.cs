@@ -226,12 +226,9 @@ namespace MHplayTaquilla
         private TripleHotkeyButton _btnHotkeyPermuta;
         private TripleHotkeyButton _btnHotkeyPuntaCola;
         private TripleHotkeyButton _btnHotkeyBarrida;
-        private TripleHotkeyButton _btnHotkeyTerminalAuto;
         private TripleHotkeyButton _btnHotkeyTerminales;
         private TripleHotkeyButton _btnHotkeyExtremo;
         private string _tripleSpecialMode = "";
-        private bool _terminalAutoActive = false;
-        private readonly Random _randomGen = new Random();
 
         private TextBox _txtQuickNumber;
         private TextBox _txtAmount;
@@ -648,7 +645,7 @@ namespace MHplayTaquilla
                 Dock = DockStyle.Top,
                 AutoSize = true,
                 ColumnCount = 1,
-                RowCount = 8,
+                RowCount = 7,
                 BackColor = Color.Transparent,
                 Margin = new Padding(0),
                 Padding = new Padding(2)
@@ -660,8 +657,6 @@ namespace MHplayTaquilla
             _btnHotkeyPermuta = CreateHotkeyButton("Permuta", "F3", "⇄", delegate { ToggleTripleSpecialMode("permuta"); });
             _btnHotkeyPuntaCola = CreateHotkeyButton("Punta y Cola", "F4", "◫", delegate { ToggleTripleSpecialMode("punta_cola"); });
             _btnHotkeyBarrida = CreateHotkeyButton("Barrida", "F6", "⇉", delegate { ToggleTripleSpecialMode("barrida"); });
-            _btnHotkeyTerminalAuto = CreateHotkeyButton("Serie Term. Auto", "F7", "T.", delegate { ToggleTripleSpecialMode("terminal_auto"); });
-            _btnHotkeyTerminalAuto.SubtitleText = "Inactivo (0XX..9XX)";
             _btnHotkeyTerminales = CreateHotkeyButton("Terminales (00-99)", "F9", "◎", delegate { ToggleTripleSpecialMode("terminales"); });
             _btnHotkeyExtremo = CreateHotkeyButton("Extremo", "F11", "⟷", delegate { ToggleTripleSpecialMode("extremo"); });
 
@@ -671,7 +666,6 @@ namespace MHplayTaquilla
                 _btnHotkeyPermuta,
                 _btnHotkeyPuntaCola,
                 _btnHotkeyBarrida,
-                _btnHotkeyTerminalAuto,
                 _btnHotkeyTerminales,
                 _btnHotkeyExtremo
             };
@@ -717,7 +711,7 @@ namespace MHplayTaquilla
             };
             footerRow.Controls.Add(lblHint);
             footerRow.Controls.Add(btnNormal);
-            buttonsTbl.Controls.Add(footerRow, 0, 7);
+            buttonsTbl.Controls.Add(footerRow, 0, 6);
         }
 
         private static GraphicsPath CreateRoundedPathRect(Rectangle rect, int radius)
@@ -800,24 +794,6 @@ namespace MHplayTaquilla
 
         private void ToggleTripleSpecialMode(string mode)
         {
-            if (mode == "terminal_auto")
-            {
-                _terminalAutoActive = !_terminalAutoActive;
-                if (_btnHotkeyTerminalAuto != null)
-                {
-                    _btnHotkeyTerminalAuto.SubtitleText = _terminalAutoActive ? "Activo (10 triples 0XX..9XX)" : "Inactivo (0XX..9XX)";
-                    _btnHotkeyTerminalAuto.IsActiveMode = _terminalAutoActive;
-                    _btnHotkeyTerminalAuto.Invalidate();
-                }
-                if (_terminalAutoActive)
-                {
-                    GenerateRandomTerminalAuto();
-                }
-                UpdateQuickNumberPlaceholder();
-                if (_txtQuickNumber != null) _txtQuickNumber.Focus();
-                return;
-            }
-
             if (_tripleSpecialMode == mode)
             {
                 _tripleSpecialMode = "";
@@ -825,11 +801,6 @@ namespace MHplayTaquilla
             else
             {
                 _tripleSpecialMode = mode;
-            }
-
-            if (_tripleSpecialMode == "terminales" && _terminalAutoActive)
-            {
-                _terminalAutoActive = false;
             }
 
             UpdateTripleHotkeysVisuals();
@@ -866,14 +837,6 @@ namespace MHplayTaquilla
             if (_txtQuickNumber != null) _txtQuickNumber.Focus();
         }
 
-        private void GenerateRandomTerminalAuto()
-        {
-            if (_txtQuickNumber == null) return;
-            int r = _randomGen.Next(0, 100);
-            _txtQuickNumber.Text = r.ToString("D2");
-            _txtQuickNumber.SelectAll();
-        }
-
         private void UpdateTripleHotkeysVisuals()
         {
             if (_btnHotkeySerie != null)
@@ -895,12 +858,6 @@ namespace MHplayTaquilla
             {
                 _btnHotkeyBarrida.IsActiveMode = (_tripleSpecialMode == "barrida");
                 _btnHotkeyBarrida.Invalidate();
-            }
-            if (_btnHotkeyTerminalAuto != null)
-            {
-                _btnHotkeyTerminalAuto.IsActiveMode = _terminalAutoActive;
-                _btnHotkeyTerminalAuto.SubtitleText = _terminalAutoActive ? "Activo (10 triples 0XX..9XX)" : "Inactivo (0XX..9XX)";
-                _btnHotkeyTerminalAuto.Invalidate();
             }
             if (_btnHotkeyTerminales != null)
             {
@@ -958,11 +915,6 @@ namespace MHplayTaquilla
             {
                 _lblPosFeedback.ForeColor = Color.FromArgb(165, 180, 252);
                 _lblPosFeedback.Text = "[F11 Extremo] Ingresa extremos (ej: 1 3 -> 103..193 o 1X3).";
-            }
-            else if (_terminalAutoActive)
-            {
-                _lblPosFeedback.ForeColor = Color.FromArgb(52, 211, 153);
-                _lblPosFeedback.Text = "[F7 Serie Term. Auto Activo] Genera 10 triples 0XX..9XX con el terminal aleatorio.";
             }
             else
             {
@@ -1247,14 +1199,7 @@ namespace MHplayTaquilla
                 _txtQuickNumber.Text = "";
             }
 
-            if (_terminalAutoActive)
-            {
-                GenerateRandomTerminalAuto();
-            }
-            else
-            {
-                _txtQuickNumber.Focus();
-            }
+            _txtQuickNumber.Focus();
         }
 
         private void BuildCenterDrawsColumn()
@@ -4002,28 +3947,7 @@ namespace MHplayTaquilla
                 return;
             }
 
-            if (_centerMode == "triples" && _terminalAutoActive)
-            {
-                var expanded = new List<string>();
-                foreach (string tok in tokens)
-                {
-                    string cleanTok = tok.Trim();
-                    if (cleanTok.Length == 2 && char.IsDigit(cleanTok[0]) && char.IsDigit(cleanTok[1]))
-                    {
-                        for (int d = 0; d <= 9; d++)
-                        {
-                            expanded.Add(d.ToString() + cleanTok);
-                        }
-                    }
-                    else
-                    {
-                        expanded.Add(cleanTok);
-                    }
-                }
-                AddAnimalPlays(expanded);
-                _txtQuickNumber.Text = "";
-            }
-            else if (_centerMode == "triples")
+            if (_centerMode == "triples")
             {
                 var tripleTokens = new List<string>();
                 var terminalTokens = new List<string>();
@@ -4074,14 +3998,7 @@ namespace MHplayTaquilla
                 _txtQuickNumber.Text = "";
             }
 
-            if (_terminalAutoActive && _centerMode == "triples")
-            {
-                GenerateRandomTerminalAuto();
-            }
-            else
-            {
-                _txtQuickNumber.Focus();
-            }
+            _txtQuickNumber.Focus();
         }
 
         private double GetEffectiveMaxBet(LotteryProduct product, string animalNumber)
@@ -4745,12 +4662,6 @@ namespace MHplayTaquilla
                 {
                     e.Handled = true;
                     ToggleTripleSpecialMode("barrida");
-                    return;
-                }
-                else if (e.KeyCode == Keys.F7)
-                {
-                    e.Handled = true;
-                    ToggleTripleSpecialMode("terminal_auto");
                     return;
                 }
                 else if (e.KeyCode == Keys.F9)

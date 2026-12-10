@@ -162,7 +162,6 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
   const [selectedDrawKeys, setSelectedDrawKeys] = useState<string[]>([]);
   const [centerMode, setCenterMode] = useState<CenterMode>('animalitos');
   const [tripleSpecialMode, setTripleSpecialMode] = useState<TripleSpecialMode>('');
-  const [terminalAutoActive, setTerminalAutoActive] = useState(false);
   const [filterProductId, setFilterProductId] = useState<number | 'all'>('all');
   const [lastInteractedProductId, setLastInteractedProductId] = useState<number | null>(null);
   const [collapsedProductIds, setCollapsedProductIds] = useState<Record<number, boolean>>({});
@@ -494,15 +493,6 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
     );
   };
 
-  const generateRandomTerminal = useCallback(() => {
-    const val = String(Math.floor(Math.random() * 100)).padStart(2, '0');
-    setAnimalInput(val);
-    window.setTimeout(() => {
-      animalInputRef.current?.focus();
-      animalInputRef.current?.select();
-    }, 0);
-  }, []);
-
   const extractTerminalsFromTriplesInPlay = useCallback((): string[] => {
     const result: string[] = [];
     const seen = new Set<string>();
@@ -544,30 +534,11 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
   }, [plays, activeProducts, animalInput]);
 
   const toggleTripleSpecialMode = useCallback(
-    (mode: TripleSpecialMode | 'terminal_auto') => {
-      if (mode === 'terminal_auto') {
-        setTerminalAutoActive((prev) => {
-          const next = !prev;
-          if (next) {
-            const val = String(Math.floor(Math.random() * 100)).padStart(2, '0');
-            setAnimalInput(val);
-            window.setTimeout(() => {
-              animalInputRef.current?.focus();
-              animalInputRef.current?.select();
-            }, 0);
-          } else {
-            animalInputRef.current?.focus();
-          }
-          return next;
-        });
-        return;
-      }
-
+    (mode: TripleSpecialMode) => {
       if (mode === 'terminales') {
         const turningOn = tripleSpecialMode !== 'terminales';
         setTripleSpecialMode(turningOn ? 'terminales' : '');
         if (turningOn) {
-          setTerminalAutoActive(false);
           const extracted = extractTerminalsFromTriplesInPlay();
           if (extracted.length > 0) {
             const joined = extracted.join(',');
@@ -1536,12 +1507,8 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
         return;
       }
       addAnimalPlay(res.triples);
-      if (terminalAutoActive) {
-        generateRandomTerminal();
-      } else {
-        setAnimalInput('');
-        animalInputRef.current?.focus();
-      }
+      setAnimalInput('');
+      animalInputRef.current?.focus();
       return;
     }
 
@@ -1570,20 +1537,6 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
         });
       }
       animalInputRef.current?.focus();
-      return;
-    }
-
-    if (centerMode === 'triples' && terminalAutoActive) {
-      const expanded: string[] = [];
-      for (const tok of tokens) {
-        if (/^\d{2}$/.test(tok)) {
-          for (let d = 0; d <= 9; d++) expanded.push(`${d}${tok}`);
-        } else {
-          expanded.push(tok);
-        }
-      }
-      addAnimalPlay(expanded);
-      generateRandomTerminal();
       return;
     }
 
@@ -1737,11 +1690,6 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
         if (e.key === 'F6') {
           e.preventDefault();
           toggleTripleSpecialMode('barrida');
-          return;
-        }
-        if (e.key === 'F7') {
-          e.preventDefault();
-          toggleTripleSpecialMode('terminal_auto');
           return;
         }
         if (e.key === 'F9') {
@@ -2202,13 +2150,11 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
                   {id: 'permuta', label: 'Permuta'},
                   {id: 'punta_cola', label: 'Punta y Cola'},
                   {id: 'barrida', label: 'Barrida'},
-                  {id: 'terminal_auto', label: terminalAutoActive ? 'Serie Auto: Activa' : 'Serie Term. Auto'},
                   {id: 'terminales', label: 'Terminales (00-99)'},
                   {id: 'extremo', label: 'Extremo'},
                 ] as const
               ).map((btn) => {
-                const isActive =
-                  btn.id === 'terminal_auto' ? terminalAutoActive : tripleSpecialMode === btn.id;
+                const isActive = tripleSpecialMode === btn.id;
                 return (
                   <button
                     key={btn.id}
@@ -2606,19 +2552,11 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
                 {id: 'permuta', label: 'Permuta', hotkey: 'F3', icon: '⇄'},
                 {id: 'punta_cola', label: 'Punta y Cola', hotkey: 'F4', icon: '◫'},
                 {id: 'barrida', label: 'Barrida', hotkey: 'F6', icon: '⇉'},
-                {
-                  id: 'terminal_auto',
-                  label: 'Serie Term. Auto',
-                  hotkey: 'F7',
-                  icon: 'T.',
-                  subtitle: terminalAutoActive ? 'Activo (10 triples 0XX..9XX)' : 'Inactivo (0XX..9XX)',
-                },
                 {id: 'terminales', label: 'Terminales (00-99)', hotkey: 'F9', icon: '◎'},
                 {id: 'extremo', label: 'Extremo', hotkey: 'F11', icon: '⟷'},
               ] as const
             ).map((btn) => {
-              const isActive =
-                btn.id === 'terminal_auto' ? terminalAutoActive : tripleSpecialMode === btn.id;
+              const isActive = tripleSpecialMode === btn.id;
               return (
                 <button
                   key={btn.id}
@@ -2636,15 +2574,6 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
                     </span>
                     <div>
                       <div className="text-sm font-bold leading-tight text-white">{btn.label}</div>
-                      {'subtitle' in btn && btn.subtitle && (
-                        <div
-                          className={`text-[11px] font-medium ${
-                            terminalAutoActive ? 'text-emerald-300' : 'text-slate-400'
-                          }`}
-                        >
-                          {btn.subtitle}
-                        </div>
-                      )}
                     </div>
                   </div>
                   <span className="font-mono text-xs font-extrabold text-indigo-300">
@@ -2669,8 +2598,6 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
                 ? '[F9 Terminales] Apuesta 2 dígitos al Terminal (60x)'
                 : tripleSpecialMode === 'extremo'
                 ? '[F11 Extremo] Ej: 1 3 o 1X3'
-                : terminalAutoActive
-                ? '[F7 Serie Term. Auto] Activo · Genera 10 triples 0XX..9XX'
                 : 'Triples: 3 dígitos (234) = Triple · 2 dígitos (34) = Terminal'}
             </span>
             {tripleSpecialMode && (
@@ -2979,8 +2906,6 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
                     ? 'Terminal (45)'
                     : tripleSpecialMode === 'extremo'
                     ? 'Extremo (1 3)'
-                    : terminalAutoActive
-                    ? 'Auto (2 dig -> 10 triples)'
                     : '234 (Triple) o 34 (Term)'
                   : centerMode === 'terminales'
                   ? 'Terminal 00-99 (ej. 34)'
