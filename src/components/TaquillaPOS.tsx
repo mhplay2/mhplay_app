@@ -185,6 +185,7 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
   const [lastSoldTicket, setLastSoldTicket] = useState<Ticket | null>(null);
   const [mobileDrawsSheetOpen, setMobileDrawsSheetOpen] = useState(false);
   const [mobileNumbersSheetOpen, setMobileNumbersSheetOpen] = useState(false);
+  const [mobileNumbersKeepOpenUntilDone, setMobileNumbersKeepOpenUntilDone] = useState(true);
   const [mobileNumberChecks, setMobileNumberChecks] = useState<string[]>([]);
   const [mobileNumberFilter, setMobileNumberFilter] = useState('');
   const [mobileTicketSheetOpen, setMobileTicketSheetOpen] = useState(false);
@@ -3654,16 +3655,15 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
                 <p className="text-[11px] text-slate-400">
                   {isComboModeActive
                     ? `Selecciona ${requiredComboCount} figuras (${comboSlots.length}/${requiredComboCount})`
-                    : `${mobileNumberChecks.length} de ${mobileDropdownEntries.length} seleccionados`}
+                    : `${mobileNumberChecks.length} de ${mobileDropdownEntries.length} marcados · ${plays.length} en ticket`}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setMobileNumbersSheetOpen(false)}
-                aria-label="Cerrar lista de números"
-                className="flex min-h-[38px] min-w-[38px] shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-slate-200"
+                className="min-h-[40px] shrink-0 rounded-lg bg-emerald-600 px-4 text-xs font-extrabold text-white shadow hover:bg-emerald-500"
               >
-                <X className="h-4 w-4" />
+                Listo
               </button>
             </div>
 
@@ -3720,6 +3720,16 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
                   </div>
                 )
               )}
+
+              <label className="flex cursor-pointer items-center justify-between rounded-lg border border-white/10 bg-[#182032] px-3 py-2 text-xs font-semibold text-slate-200">
+                <span>Cerrar solo al dar Listo</span>
+                <input
+                  type="checkbox"
+                  checked={mobileNumbersKeepOpenUntilDone}
+                  onChange={(e) => setMobileNumbersKeepOpenUntilDone(e.target.checked)}
+                  className="h-4 w-4 accent-emerald-500"
+                />
+              </label>
             </div>
 
             <div className="flex-1 divide-y divide-white/[0.06] overflow-y-auto px-2">
@@ -3786,47 +3796,69 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
               )}
             </div>
 
-            <div className="border-t border-white/10 bg-[#121624] p-4 space-y-2">
+            <div className="border-t border-white/10 bg-[#121624] p-4">
               {!isComboModeActive ? (
-                <button
-                  type="button"
-                  disabled={mobileNumberChecks.length === 0}
-                  onClick={() => {
-                    const selected = [...mobileNumberChecks];
-                    if (selected.length === 0) return;
-                    addAnimalPlay(selected);
-                    setMobileNumberChecks([]);
-                    setMobileNumbersSheetOpen(false);
-                  }}
-                  className="btn-emerald flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-emerald-400/30 px-4 text-sm font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  <Plus className="h-4 w-4" />
-                  {mobileNumberChecks.length === 0
-                    ? 'Selecciona uno o más números'
-                    : allMobileNumbersChecked
-                    ? `Agregar todos (${mobileNumberChecks.length}) · ${formatMoney(
-                        Number(amountInput) || 0,
-                        currencyOverride
-                      )} c/u`
-                    : `Agregar seleccionados (${mobileNumberChecks.length}) · ${formatMoney(
-                        Number(amountInput) || 0,
-                        currencyOverride
-                      )} c/u`}
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={mobileNumberChecks.length === 0}
+                    onClick={() => {
+                      const selected = [...mobileNumberChecks];
+                      if (selected.length === 0) return;
+                      addAnimalPlay(selected);
+                      setMobileNumberChecks([]);
+                      if (!mobileNumbersKeepOpenUntilDone) {
+                        setMobileNumbersSheetOpen(false);
+                      }
+                    }}
+                    className="btn-emerald flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-400/30 px-3 text-xs font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <Plus className="h-4 w-4 shrink-0" />
+                    <span className="truncate">
+                      {mobileNumberChecks.length === 0
+                        ? 'Selecciona números'
+                        : allMobileNumbersChecked
+                        ? `Agregar todos (${mobileNumberChecks.length}) · ${formatMoney(
+                            Number(amountInput) || 0,
+                            currencyOverride
+                          )} c/u`
+                        : `Agregar (${mobileNumberChecks.length}) · ${formatMoney(
+                            Number(amountInput) || 0,
+                            currencyOverride
+                          )} c/u`}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMobileNumbersSheetOpen(false)}
+                    className="min-h-[46px] shrink-0 rounded-xl border border-white/20 bg-white/10 px-4 text-xs font-extrabold text-white transition-colors hover:bg-white/20"
+                  >
+                    Listo
+                  </button>
+                </div>
               ) : (
-                <button
-                  type="button"
-                  disabled={comboSlots.length !== requiredComboCount}
-                  onClick={() => {
-                    if (addComboPlay(comboSlots)) {
-                      setMobileNumbersSheetOpen(false);
-                    }
-                  }}
-                  className="btn-emerald flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-emerald-400/30 px-4 text-sm font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  <Plus className="h-4 w-4" />
-                  Agregar Tripleta ({comboSlots.length}/{requiredComboCount})
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={comboSlots.length !== requiredComboCount}
+                    onClick={() => {
+                      if (addComboPlay(comboSlots) && !mobileNumbersKeepOpenUntilDone) {
+                        setMobileNumbersSheetOpen(false);
+                      }
+                    }}
+                    className="btn-emerald flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-400/30 px-3 text-xs font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <Plus className="h-4 w-4 shrink-0" />
+                    Agregar Tripleta ({comboSlots.length}/{requiredComboCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMobileNumbersSheetOpen(false)}
+                    className="min-h-[46px] shrink-0 rounded-xl border border-white/20 bg-white/10 px-4 text-xs font-extrabold text-white transition-colors hover:bg-white/20"
+                  >
+                    Listo
+                  </button>
+                </div>
               )}
             </div>
           </div>
