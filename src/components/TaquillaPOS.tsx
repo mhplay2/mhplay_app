@@ -1,6 +1,7 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   Ban,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -183,6 +184,9 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
   const [feedback, setFeedback] = useState<{type: 'error' | 'success'; text: string} | null>(null);
   const [lastSoldTicket, setLastSoldTicket] = useState<Ticket | null>(null);
   const [mobileDrawsSheetOpen, setMobileDrawsSheetOpen] = useState(false);
+  const [mobileNumbersSheetOpen, setMobileNumbersSheetOpen] = useState(false);
+  const [mobileNumberChecks, setMobileNumberChecks] = useState<string[]>([]);
+  const [mobileNumberFilter, setMobileNumberFilter] = useState('');
   const [mobileTicketSheetOpen, setMobileTicketSheetOpen] = useState(false);
   const [showMobileKeypad, setShowMobileKeypad] = useState(false);
   const [mobileBoardExpanded, setMobileBoardExpanded] = useState(false);
@@ -716,6 +720,50 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
     filterProductId,
     lastInteractedProductId,
   ]);
+
+  const mobileDropdownEntries = useMemo(
+    () => [
+      ...(boardModel.zero ? [boardModel.zero] : []),
+      ...(boardModel.doubleZero ? [boardModel.doubleZero] : []),
+      ...boardModel.comodines,
+      ...boardModel.mainEntries,
+    ],
+    [boardModel]
+  );
+
+  const filteredMobileEntries = useMemo(() => {
+    const q = mobileNumberFilter.trim().toLowerCase();
+    if (!q) return mobileDropdownEntries;
+    return mobileDropdownEntries.filter(
+      (entry) =>
+        entry.number.toLowerCase().includes(q) || entry.name.toLowerCase().includes(q)
+    );
+  }, [mobileDropdownEntries, mobileNumberFilter]);
+
+  useEffect(() => {
+    setMobileNumberChecks([]);
+    if (!boardModel.hasProduct) {
+      setMobileNumbersSheetOpen(false);
+    }
+  }, [boardModel.hasProduct, boardModel.productName, centerMode]);
+
+  const toggleMobileNumberCheck = (num: string) => {
+    setMobileNumberChecks((prev) =>
+      prev.includes(num) ? prev.filter((x) => x !== num) : [...prev, num]
+    );
+  };
+
+  const allMobileNumbersChecked =
+    mobileDropdownEntries.length > 0 &&
+    mobileDropdownEntries.every((entry) => mobileNumberChecks.includes(entry.number));
+
+  const toggleAllMobileNumbers = () => {
+    if (allMobileNumbersChecked) {
+      setMobileNumberChecks([]);
+    } else {
+      setMobileNumberChecks(mobileDropdownEntries.map((entry) => entry.number));
+    }
+  };
 
   const toggleDrawKey = (key: string) => {
     const opt = allDrawOptions.find((o) => o.key === key);
@@ -2233,49 +2281,27 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
               </div>
             )}
 
-            {/* Mobile Dropdown List for Quick Number/Animalito Selection */}
-            <div className="relative">
-              <select
-                value=""
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (!val) return;
-                  handleBoardClick(val);
-                }}
-                aria-label="Lista desplegable de números"
-                className="min-h-[46px] w-full appearance-none rounded-xl border border-indigo-400/35 bg-[#182032] pl-3.5 pr-10 text-sm font-bold text-white focus:border-emerald-400 focus:outline-none"
-              >
-                <option value="">
-                  {isComboModeActive
-                    ? `Elegir figura (${comboSlots.length}/${requiredComboCount})...`
-                    : boardModel.isTerminalBoard
-                    ? 'Elegir terminal (00 - 99)...'
-                    : 'Elegir número o figura...'}
-                </option>
-                {[
-                  ...(boardModel.zero ? [boardModel.zero] : []),
-                  ...(boardModel.doubleZero ? [boardModel.doubleZero] : []),
-                  ...boardModel.comodines,
-                  ...boardModel.mainEntries,
-                ].map((entry) => {
-                  const count = countAnimalInSlip(entry.number);
-                  const comboIdx = comboSlots.indexOf(entry.number);
-                  const tag =
-                    comboIdx >= 0
-                      ? ` · [#${comboIdx + 1}]`
-                      : count > 0
-                      ? ` · (x${count})`
-                      : '';
-                  return (
-                    <option key={entry.number} value={entry.number}>
-                      {entry.number} — {entry.name}
-                      {tag}
-                    </option>
-                  );
-                })}
-              </select>
-              <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-indigo-300" />
-            </div>
+            {/* Mobile Multi-Select Dropdown Trigger for Number/Animalito Selection */}
+            <button
+              type="button"
+              onClick={() => {
+                setMobileNumberFilter('');
+                setMobileNumbersSheetOpen(true);
+              }}
+              aria-label="Lista desplegable de números"
+              className="flex min-h-[46px] w-full items-center justify-between gap-2 rounded-xl border border-indigo-400/40 bg-[#182032] px-3.5 text-left text-sm font-bold text-white transition-colors hover:border-emerald-400"
+            >
+              <span className="truncate">
+                {isComboModeActive
+                  ? `Elegir figuras (${comboSlots.length}/${requiredComboCount})...`
+                  : mobileNumberChecks.length > 0
+                  ? `${mobileNumberChecks.length} seleccionados · Toca para agregar`
+                  : boardModel.isTerminalBoard
+                  ? 'Elegir terminales (uno, varios o todos)...'
+                  : 'Elegir número o figura (varios o todos)...'}
+              </span>
+              <ChevronDown className="h-4 w-4 shrink-0 text-indigo-300" />
+            </button>
 
             {mobileBoardExpanded && (
               <div className="space-y-2 pt-0.5">
@@ -3603,6 +3629,204 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
                     </div>
                   );
                 })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          MOBILE BOTTOM SHEET: MULTI-SELECT NÚMEROS / FIGURAS
+          ===================================================================== */}
+      {mobileNumbersSheetOpen && boardModel.hasProduct && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-end bg-black/75 backdrop-blur-xs lg:hidden"
+        >
+          <div className="flex max-h-[88vh] w-full flex-col rounded-t-2xl border-t border-white/15 bg-[#171b2d] text-slate-100 shadow-2xl">
+            <div className="mx-auto my-2 h-1 w-10 rounded-full bg-white/20" />
+            <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 pb-3">
+              <div className="min-w-0">
+                <h3 className="truncate font-display text-sm font-bold text-white">
+                  {boardModel.productName}
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  {isComboModeActive
+                    ? `Selecciona ${requiredComboCount} figuras (${comboSlots.length}/${requiredComboCount})`
+                    : `${mobileNumberChecks.length} de ${mobileDropdownEntries.length} seleccionados`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileNumbersSheetOpen(false)}
+                aria-label="Cerrar lista de números"
+                className="flex min-h-[38px] min-w-[38px] shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-slate-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2 border-b border-white/10 bg-[#121624] px-4 py-2.5">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={mobileNumberFilter}
+                  onChange={(e) => setMobileNumberFilter(e.target.value)}
+                  placeholder="Buscar número o figura..."
+                  className="min-h-[40px] w-full rounded-lg border border-white/15 bg-[#182032] pl-9 pr-3 text-xs font-semibold text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
+                />
+              </div>
+
+              {!isComboModeActive ? (
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={toggleAllMobileNumbers}
+                    className={`min-h-[36px] rounded-lg border px-3 text-xs font-bold transition-colors ${
+                      allMobileNumbersChecked
+                        ? 'border-indigo-400 bg-indigo-500/25 text-white'
+                        : 'border-white/15 bg-white/5 text-slate-200'
+                    }`}
+                  >
+                    {allMobileNumbersChecked
+                      ? `Quitar todos (${mobileDropdownEntries.length})`
+                      : `Seleccionar todos (${mobileDropdownEntries.length})`}
+                  </button>
+                  {mobileNumberChecks.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setMobileNumberChecks([])}
+                      className="text-xs font-semibold text-rose-300"
+                    >
+                      Limpiar ({mobileNumberChecks.length})
+                    </button>
+                  )}
+                </div>
+              ) : (
+                comboSlots.length > 0 && (
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-mono font-bold text-amber-300">
+                      {comboSlots.map((t) => `#${t}`).join(' · ')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setComboSlots([])}
+                      className="font-semibold text-rose-300"
+                    >
+                      Limpiar
+                    </button>
+                  </div>
+                )
+              )}
+            </div>
+
+            <div className="flex-1 divide-y divide-white/[0.06] overflow-y-auto px-2">
+              {filteredMobileEntries.length === 0 ? (
+                <p className="py-8 text-center text-xs text-slate-400">
+                  No se encontraron números para esa búsqueda.
+                </p>
+              ) : (
+                filteredMobileEntries.map((entry) => {
+                  const count = countAnimalInSlip(entry.number);
+                  const comboIdx = comboSlots.indexOf(entry.number);
+                  const isChecked = isComboModeActive
+                    ? comboIdx >= 0
+                    : mobileNumberChecks.includes(entry.number);
+                  return (
+                    <button
+                      key={entry.number}
+                      type="button"
+                      onClick={() => {
+                        if (isComboModeActive) {
+                          toggleComboBoardToken(entry.number);
+                        } else {
+                          toggleMobileNumberCheck(entry.number);
+                        }
+                      }}
+                      className={`flex min-h-[50px] w-full items-center justify-between gap-3 px-3 py-2 text-left transition-colors ${
+                        isChecked ? 'bg-emerald-500/10' : 'hover:bg-white/[0.04]'
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="font-mono text-sm font-extrabold text-white tabular-nums">
+                          {entry.number}
+                        </span>
+                        <span className="truncate text-sm font-medium text-slate-200">
+                          — {entry.name}
+                        </span>
+                        {count > 0 && !isComboModeActive && (
+                          <span className="shrink-0 font-mono text-[11px] font-bold text-emerald-300 tabular-nums">
+                            x{count}
+                          </span>
+                        )}
+                      </div>
+
+                      <div
+                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                          isChecked
+                            ? isComboModeActive
+                              ? 'border-amber-400 bg-amber-400 text-slate-950'
+                              : 'border-emerald-400 bg-emerald-500 text-white'
+                            : 'border-white/30 bg-transparent text-transparent'
+                        }`}
+                      >
+                        {isComboModeActive && comboIdx >= 0 ? (
+                          <span className="font-mono text-[11px] font-extrabold">
+                            {comboIdx + 1}
+                          </span>
+                        ) : (
+                          <Check className="h-4 w-4 stroke-[3]" />
+                        )}
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="border-t border-white/10 bg-[#121624] p-4 space-y-2">
+              {!isComboModeActive ? (
+                <button
+                  type="button"
+                  disabled={mobileNumberChecks.length === 0}
+                  onClick={() => {
+                    const selected = [...mobileNumberChecks];
+                    if (selected.length === 0) return;
+                    addAnimalPlay(selected);
+                    setMobileNumberChecks([]);
+                    setMobileNumbersSheetOpen(false);
+                  }}
+                  className="btn-emerald flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-emerald-400/30 px-4 text-sm font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Plus className="h-4 w-4" />
+                  {mobileNumberChecks.length === 0
+                    ? 'Selecciona uno o más números'
+                    : allMobileNumbersChecked
+                    ? `Agregar todos (${mobileNumberChecks.length}) · ${formatMoney(
+                        Number(amountInput) || 0,
+                        currencyOverride
+                      )} c/u`
+                    : `Agregar seleccionados (${mobileNumberChecks.length}) · ${formatMoney(
+                        Number(amountInput) || 0,
+                        currencyOverride
+                      )} c/u`}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={comboSlots.length !== requiredComboCount}
+                  onClick={() => {
+                    if (addComboPlay(comboSlots)) {
+                      setMobileNumbersSheetOpen(false);
+                    }
+                  }}
+                  className="btn-emerald flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-emerald-400/30 px-4 text-sm font-extrabold text-white disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Plus className="h-4 w-4" />
+                  Agregar Tripleta ({comboSlots.length}/{requiredComboCount})
+                </button>
               )}
             </div>
           </div>
