@@ -185,6 +185,7 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
   const [mobileDrawsSheetOpen, setMobileDrawsSheetOpen] = useState(false);
   const [mobileTicketSheetOpen, setMobileTicketSheetOpen] = useState(false);
   const [showMobileKeypad, setShowMobileKeypad] = useState(false);
+  const [mobileBoardExpanded, setMobileBoardExpanded] = useState(false);
 
   const handleMobileKeypadInput = (token: string) => {
     if (token === 'CLEAR') {
@@ -583,13 +584,11 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
     setCollapsedProductIds((prev) => ({...prev, [productId]: !prev[productId]}));
   };
 
-  // Ensure at least first open draw is selected on initial load
+  // Keep only explicitly selected open draws (none selected by default on load)
   useEffect(() => {
     setSelectedDrawKeys((prev) => {
       const validOpen = prev.filter((k) => visibleDrawOptions.some((o) => o.key === k && !o.closed));
-      if (validOpen.length > 0) return validOpen;
-      const firstOpen = visibleDrawOptions.find((o) => !o.closed);
-      return firstOpen ? [firstOpen.key] : [];
+      return validOpen.length === prev.length ? prev : validOpen;
     });
   }, [visibleDrawOptions]);
 
@@ -615,13 +614,29 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
     return activeComboProduct ? getRequiredSelections(activeComboProduct) : 3;
   }, [selectedComboDraws, activeComboProduct]);
 
-  // Determine active board animals: show exact items and exact count of the selected/filtered product
+  // Determine active board animals: show exact items only when a lottery/draw is explicitly selected
   const boardModel = useMemo(() => {
     const filteredProduct =
       filterProductId !== 'all'
         ? activeProducts.find((p) => p.id === filterProductId) ?? null
         : null;
     const selectedProducts = selectedDrawOptions.map((o) => o.product);
+    const hasExplicitSelection = filteredProduct !== null || selectedProducts.length > 0;
+
+    if (!hasExplicitSelection) {
+      return {
+        hasProduct: false,
+        isTerminalBoard: false,
+        productName: 'Ninguna lotería seleccionada',
+        exactCount: 0,
+        hasImages: false,
+        zero: null,
+        doubleZero: null,
+        mainEntries: [] as AnimalitoEntry[],
+        comodines: [] as AnimalitoEntry[],
+      };
+    }
+
     const lastSelectedProduct =
       lastInteractedProductId !== null
         ? selectedProducts.find((p) => p.id === lastInteractedProductId) ?? null
@@ -630,8 +645,6 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
       (filteredProduct && isTerminalProduct(filteredProduct) ? filteredProduct : null) ??
       (lastSelectedProduct && isTerminalProduct(lastSelectedProduct) ? lastSelectedProduct : null) ??
       selectedProducts.find((p) => isTerminalProduct(p)) ??
-      openDrawOptions.find((o) => isTerminalProduct(o.product))?.product ??
-      terminalModeProducts[0] ??
       null;
 
     const isTerminalBoard =
@@ -642,6 +655,7 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
 
     if (isTerminalBoard) {
       return {
+        hasProduct: true,
         isTerminalBoard: true,
         productName: activeTerminalProd?.name ?? 'Terminales (00–99)',
         exactCount: TERMINAL_100_ENTRIES.length,
@@ -664,8 +678,8 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
       filteredWithAnimals ??
       lastSelectedWithAnimals ??
       selectedWithAnimals[0] ??
-      openDrawOptions.find((o) => o.product.animals.length > 0)?.product ??
-      activeProducts.find((p) => p.animals.length > 0) ??
+      filteredProduct ??
+      selectedProducts[0] ??
       null;
 
     const baseSource: AnimalitoEntry[] =
@@ -685,6 +699,7 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
     const hasImages = baseSource.some((a) => Boolean(a.image_url?.trim()));
 
     return {
+      hasProduct: true,
       isTerminalBoard: false,
       productName: prioritizedProduct?.name ?? 'Tablero',
       exactCount: baseSource.length,
@@ -697,9 +712,7 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
   }, [
     centerMode,
     selectedDrawOptions,
-    openDrawOptions,
     activeProducts,
-    terminalModeProducts,
     filterProductId,
     lastInteractedProductId,
   ]);
@@ -2137,13 +2150,34 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
                 : 'Triples: 3 dígitos (234) = Triple · 2 dígitos (34) = Terminal.'}
             </div>
           </section>
+        ) : !boardModel.hasProduct ? (
+          <section className="rounded-xl border border-dashed border-white/15 bg-[#111724] p-4 text-center">
+            <div className="text-xs font-bold text-slate-200">Ninguna lotería seleccionada</div>
+            <div className="mt-1 text-[11px] text-slate-400">
+              Toca <span className="font-semibold text-indigo-300">Elegir loterías</span> para seleccionar un sorteo y ver sus números.
+            </div>
+          </section>
         ) : (
-          <section className="rounded-xl border border-white/15 bg-[#111724] p-2.5 space-y-2">
-            <div className="flex items-center justify-between text-xs text-slate-300">
-              <span className="truncate font-bold text-white">{boardModel.productName}</span>
-              <span className="shrink-0 font-mono text-[11px] text-emerald-300 tabular-nums">
-                {boardModel.exactCount} {boardModel.isTerminalBoard ? 'terminales' : 'figuras'}
-              </span>
+          <section className="rounded-xl border border-white/15 bg-[#111724] p-2.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 text-xs text-slate-300">
+              <div className="min-w-0">
+                <div className="truncate font-bold text-white">{boardModel.productName}</div>
+                <div className="font-mono text-[11px] text-emerald-300 tabular-nums">
+                  {boardModel.exactCount} {boardModel.isTerminalBoard ? 'terminales' : 'figuras'}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileBoardExpanded((v) => !v)}
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg border border-white/15 bg-[#182032] px-2.5 py-1 text-[11px] font-bold text-slate-200 transition-colors hover:bg-[#202a42]"
+              >
+                <span>{mobileBoardExpanded ? 'Ocultar tablero' : 'Ver tablero'}</span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform ${
+                    mobileBoardExpanded ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
             </div>
 
             {/* Combo / Tripleta progress bar on mobile */}
@@ -2199,7 +2233,53 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
               </div>
             )}
 
-            {/* 0 / 00 Top Touch Row */}
+            {/* Mobile Dropdown List for Quick Number/Animalito Selection */}
+            <div className="relative">
+              <select
+                value=""
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (!val) return;
+                  handleBoardClick(val);
+                }}
+                aria-label="Lista desplegable de números"
+                className="min-h-[46px] w-full appearance-none rounded-xl border border-indigo-400/35 bg-[#182032] pl-3.5 pr-10 text-sm font-bold text-white focus:border-emerald-400 focus:outline-none"
+              >
+                <option value="">
+                  {isComboModeActive
+                    ? `Elegir figura (${comboSlots.length}/${requiredComboCount})...`
+                    : boardModel.isTerminalBoard
+                    ? 'Elegir terminal (00 - 99)...'
+                    : 'Elegir número o figura...'}
+                </option>
+                {[
+                  ...(boardModel.zero ? [boardModel.zero] : []),
+                  ...(boardModel.doubleZero ? [boardModel.doubleZero] : []),
+                  ...boardModel.comodines,
+                  ...boardModel.mainEntries,
+                ].map((entry) => {
+                  const count = countAnimalInSlip(entry.number);
+                  const comboIdx = comboSlots.indexOf(entry.number);
+                  const tag =
+                    comboIdx >= 0
+                      ? ` · [#${comboIdx + 1}]`
+                      : count > 0
+                      ? ` · (x${count})`
+                      : '';
+                  return (
+                    <option key={entry.number} value={entry.number}>
+                      {entry.number} — {entry.name}
+                      {tag}
+                    </option>
+                  );
+                })}
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-indigo-300" />
+            </div>
+
+            {mobileBoardExpanded && (
+              <div className="space-y-2 pt-0.5">
+                {/* 0 / 00 Top Touch Row */}
             {(boardModel.zero || boardModel.doubleZero) && (
               <div
                 className={`grid gap-1.5 ${
@@ -2400,6 +2480,8 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
                 );
               })}
             </div>
+              </div>
+            )}
           </section>
         )}
 
@@ -2539,6 +2621,16 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
                 : 'figuras'}
             </span>
           </div>
+
+        {!boardModel.hasProduct ? (
+          <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-white/10 bg-[#0f1422] p-6 text-center">
+            <div className="text-sm font-bold text-slate-200">Sin lotería seleccionada</div>
+            <p className="mt-1.5 max-w-[240px] text-xs text-slate-400">
+              Marca al menos un sorteo en la columna central para mostrar su tablero y comenzar a vender.
+            </p>
+          </div>
+        ) : (
+          <>
 
         {/* Top 0 / 00 row (solo si el producto seleccionado los incluye) */}
         {(boardModel.zero || boardModel.doubleZero) && (
@@ -2786,6 +2878,8 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
               })}
             </div>
         </div>
+          </>
+        )}
       </section>
       )}
 

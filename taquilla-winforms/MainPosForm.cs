@@ -218,6 +218,7 @@ namespace MHplayTaquilla
         private TableLayoutPanel _tblZeroRow;
         private Panel _boardScrollHost;
         private TableLayoutPanel _tblAnimals;
+        private Label _lblBoardEmpty;
         private int _lastInteractedProductId;
 
         // Triples Special Modes Panel (matching image_b04dc702.png)
@@ -559,7 +560,7 @@ namespace MHplayTaquilla
             _lblBoardProductInfo = new Label
             {
                 Dock = DockStyle.Fill,
-                Text = "Tablero · 38 figuras",
+                Text = "Sin lotería seleccionada · 0 figuras",
                 ForeColor = Theme.EmeraldText,
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
                 TextAlign = ContentAlignment.MiddleLeft,
@@ -572,11 +573,12 @@ namespace MHplayTaquilla
             _tblZeroRow = new TableLayoutPanel
             {
                 Dock = DockStyle.Top,
-                Height = 50,
+                Height = 0,
                 ColumnCount = 2,
                 RowCount = 1,
                 BackColor = Color.FromArgb(17, 23, 36),
-                Margin = new Padding(0)
+                Margin = new Padding(0),
+                Visible = false
             };
             _tblZeroRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
             _tblZeroRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
@@ -599,12 +601,26 @@ namespace MHplayTaquilla
                 Dock = DockStyle.Top,
                 AutoSize = true,
                 ColumnCount = 3,
-                BackColor = Color.FromArgb(17, 23, 36)
+                BackColor = Color.FromArgb(17, 23, 36),
+                Visible = false
             };
             _tblAnimals.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
             _tblAnimals.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
             _tblAnimals.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.34f));
             _boardScrollHost.Controls.Add(_tblAnimals);
+
+            _lblBoardEmpty = new Label
+            {
+                Dock = DockStyle.Fill,
+                Text = "Sin lotería seleccionada.\r\n\r\nMarca al menos un sorteo o elige una lotería para ver sus números.",
+                ForeColor = Theme.TextSecondary,
+                Font = Theme.FontBody,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Padding = new Padding(16),
+                Visible = true
+            };
+            _boardScrollHost.Controls.Add(_lblBoardEmpty);
+            _lblBoardEmpty.BringToFront();
 
             BuildTriplesHotkeysPanel(leftCard);
         }
@@ -3205,23 +3221,6 @@ namespace MHplayTaquilla
                 }
             }
 
-            foreach (LotteryProduct p in _products)
-            {
-                if (ProductMatchesMode(p, _centerMode) &&
-                    ((p.animals != null && p.animals.Count > 0) || FormatHelpers.IsTerminalProduct(p)))
-                {
-                    return p;
-                }
-            }
-
-            foreach (LotteryProduct p in _products)
-            {
-                if (p.animals != null && p.animals.Count > 0)
-                {
-                    return p;
-                }
-            }
-
             return null;
         }
 
@@ -3261,15 +3260,19 @@ namespace MHplayTaquilla
         private List<AnimalitoEntry> GetActiveBoardAnimals()
         {
             LotteryProduct refProd = GetActiveBoardProduct();
+            if (refProd == null)
+            {
+                return new List<AnimalitoEntry>();
+            }
             if (IsTerminalBoardActive(refProd))
             {
-                if (refProd != null && refProd.animals != null && refProd.animals.Count > 0)
+                if (refProd.animals != null && refProd.animals.Count > 0)
                 {
                     return refProd.animals;
                 }
                 return BuildTerminal100Entries();
             }
-            if (refProd != null && refProd.animals != null && refProd.animals.Count > 0)
+            if (refProd.animals != null && refProd.animals.Count > 0)
             {
                 return refProd.animals;
             }
@@ -3279,12 +3282,46 @@ namespace MHplayTaquilla
         private void RenderAnimalBoard()
         {
             LotteryProduct activeProd = GetActiveBoardProduct();
+            if (activeProd == null)
+            {
+                if (_lblBoardProductInfo != null)
+                {
+                    _lblBoardProductInfo.Text = "Sin lotería seleccionada · 0 figuras";
+                }
+                _tblZeroRow.SuspendLayout();
+                _tblZeroRow.Controls.Clear();
+                _tblZeroRow.ColumnStyles.Clear();
+                _tblZeroRow.Visible = false;
+                _tblZeroRow.Height = 0;
+                _tblZeroRow.ResumeLayout();
+
+                _tblAnimals.SuspendLayout();
+                _tblAnimals.Controls.Clear();
+                _tblAnimals.ColumnStyles.Clear();
+                _tblAnimals.RowStyles.Clear();
+                _tblAnimals.Visible = false;
+                _tblAnimals.ResumeLayout();
+
+                if (_lblBoardEmpty != null)
+                {
+                    _lblBoardEmpty.Visible = true;
+                    _lblBoardEmpty.BringToFront();
+                }
+                return;
+            }
+
+            if (_lblBoardEmpty != null)
+            {
+                _lblBoardEmpty.Visible = false;
+            }
+            _tblAnimals.Visible = true;
+
             bool isTerminalBoard = IsTerminalBoardActive(activeProd);
             List<AnimalitoEntry> animals = isTerminalBoard
-                ? ((activeProd != null && activeProd.animals != null && activeProd.animals.Count > 0)
+                ? ((activeProd.animals != null && activeProd.animals.Count > 0)
                     ? activeProd.animals
                     : BuildTerminal100Entries())
-                : ((activeProd != null && activeProd.animals != null && activeProd.animals.Count > 0)
+                : ((activeProd.animals != null && activeProd.animals.Count > 0)
                     ? activeProd.animals
                     : BuildFallback38Animals());
 
@@ -3303,10 +3340,7 @@ namespace MHplayTaquilla
 
             if (_lblBoardProductInfo != null)
             {
-                string prodLabel = activeProd != null
-                    ? activeProd.name
-                    : (isTerminalBoard ? "Terminales (00-99)" : "Tablero Estándar");
-                _lblBoardProductInfo.Text = prodLabel + " · " + animals.Count + (isTerminalBoard ? " terminales" : " figuras");
+                _lblBoardProductInfo.Text = activeProd.name + " · " + animals.Count + (isTerminalBoard ? " terminales" : " figuras");
             }
 
             _tblZeroRow.SuspendLayout();
