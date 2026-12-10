@@ -13,7 +13,6 @@ import {
   testBluetoothPrinter,
 } from '../lib/mobileBridge';
 import type {PrinterSettings, Ticket} from '../shared/animalitos';
-import {ThermalReceipt} from './ThermalReceipt';
 
 interface PrinterSettingsPanelProps {
   settings: PrinterSettings;
@@ -250,10 +249,10 @@ export const PrinterSettingsPanel: React.FC<PrinterSettingsPanelProps> = ({
   };
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+    <div className="max-w-3xl">
       <form
         onSubmit={handleSave}
-        className="glass-surface space-y-5 rounded-xl border border-white/10 p-6 lg:col-span-7"
+        className="glass-surface space-y-5 rounded-xl border border-white/10 p-6"
       >
         <div className="border-b border-white/10 pb-4">
           <h2 className="font-display text-xl font-bold text-white">
@@ -484,18 +483,6 @@ export const PrinterSettingsPanel: React.FC<PrinterSettingsPanelProps> = ({
           </div>
         )}
       </form>
-
-      <div className="glass-surface rounded-xl border border-white/10 p-6 lg:col-span-5">
-        <div className="mb-4 flex items-center justify-between">
-          <h3 className="font-display text-sm font-bold text-white">
-            Vista Previa del Ticket ({form.paper_width})
-          </h3>
-          <span className="font-mono text-xs text-slate-400">Monocromático ESC/POS</span>
-        </div>
-        <div className="rounded-lg border border-white/10 bg-[#0b131b] p-4">
-          <ThermalReceipt ticket={sampleTicket} settings={form} />
-        </div>
-      </div>
     </div>
   );
 };
