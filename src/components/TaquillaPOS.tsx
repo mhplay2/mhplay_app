@@ -2190,40 +2190,6 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
           </section>
         ) : (
           <section className="rounded-xl border border-white/15 bg-[#111724] p-2.5 space-y-2">
-            {/* Quick product switch for board */}
-            {modeProducts.length > 1 && (
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                <button
-                  type="button"
-                  onClick={() => setFilterProductId('all')}
-                  className={`min-h-[34px] shrink-0 rounded-lg px-2.5 text-[11px] font-bold whitespace-nowrap ${
-                    filterProductId === 'all'
-                      ? 'bg-emerald-500 text-white'
-                      : 'bg-[#182032] text-slate-300'
-                  }`}
-                >
-                  Todas
-                </button>
-                {modeProducts.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => {
-                      setFilterProductId(p.id);
-                      setLastInteractedProductId(p.id);
-                    }}
-                    className={`min-h-[34px] shrink-0 rounded-lg px-2.5 text-[11px] font-bold whitespace-nowrap ${
-                      filterProductId === p.id
-                        ? 'bg-emerald-500 text-white'
-                        : 'bg-[#182032] text-slate-300'
-                    }`}
-                  >
-                    {p.name}
-                  </button>
-                ))}
-              </div>
-            )}
-
             <div className="flex items-center justify-between text-xs text-slate-300">
               <span className="truncate font-bold text-white">{boardModel.productName}</span>
               <span className="shrink-0 font-mono text-[11px] text-emerald-300 tabular-nums">
@@ -3027,39 +2993,6 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
 
             </div>
           </div>
-
-          {modeProducts.length > 0 && (
-            <div className="flex flex-wrap gap-1 pt-1">
-              <button
-                type="button"
-                onClick={() => setFilterProductId('all')}
-                className={`rounded px-2 py-0.5 text-[11px] font-semibold transition-colors whitespace-nowrap ${
-                  filterProductId === 'all'
-                    ? 'bg-emerald-500 text-white'
-                    : 'bg-[#171a2b] text-slate-300 hover:bg-[#1d2238]'
-                }`}
-              >
-                Todas
-              </button>
-              {modeProducts.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => {
-                    setFilterProductId(p.id);
-                    setLastInteractedProductId(p.id);
-                  }}
-                  className={`rounded px-2 py-0.5 text-[11px] font-semibold transition-colors whitespace-nowrap ${
-                    filterProductId === p.id
-                      ? 'bg-emerald-500 text-white'
-                      : 'bg-[#171a2b] text-slate-300 hover:bg-[#1d2238]'
-                  }`}
-                >
-                  {p.name}
-                </button>
-              ))}
-            </div>
-          )}
 
           {isComboModeActive && (
             <div className="space-y-2 rounded-lg border border-amber-400/35 bg-[#171c2e] p-2.5 text-[11px]">
