@@ -1411,9 +1411,9 @@ namespace MHplayTaquilla
 
             FlowLayoutPanel modeFlow = new FlowLayoutPanel
             {
-                Location = new Point(58, 2),
+                Location = new Point(62, 2),
                 Height = 30,
-                Width = 306,
+                Width = 274,
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 FlowDirection = FlowDirection.LeftToRight,
                 WrapContents = false,
@@ -1423,12 +1423,12 @@ namespace MHplayTaquilla
             };
             filterRow1.Controls.Add(modeFlow);
 
-            _btnModeAnimalitos = CreateModePill("Animalitos", 64, true);
-            _btnModeTriples = CreateModePill("Triples", 48, false);
+            _btnModeAnimalitos = CreateModePill("Animalitos", 68, true);
+            _btnModeTriples = CreateModePill("Triples", 54, false);
             _btnModeTerminales = CreateModePill("Terminales", 70, false);
             _btnModeTerminales.Visible = false;
-            _btnModeTripleta = CreateModePill("Tripleta", 56, false);
-            _btnModeOtros = CreateModePill("Otros", 44, false);
+            _btnModeTripleta = CreateModePill("Tripleta", 58, false);
+            _btnModeOtros = CreateModePill("Otros", 46, false);
             _btnModeOtros.Visible = false;
 
             _btnModeAnimalitos.Click += delegate { SetCenterMode("animalitos"); };
@@ -2602,9 +2602,8 @@ namespace MHplayTaquilla
                 ApplyCurrencyPermission();
                 ApplyPrinterSettingsToForm();
 
-                bool hasTerminales = _products.Exists(delegate(LotteryProduct p) { return ProductMatchesMode(p, "terminales"); });
                 bool hasOthers = _products.Exists(delegate(LotteryProduct p) { return ProductMatchesMode(p, "otros"); });
-                if (_btnModeTerminales != null) _btnModeTerminales.Visible = hasTerminales;
+                if (_btnModeTerminales != null) _btnModeTerminales.Visible = false;
                 _btnModeOtros.Visible = hasOthers;
 
                 PopulateProductFilterCombo();

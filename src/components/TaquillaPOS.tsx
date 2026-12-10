@@ -1930,9 +1930,6 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
               [
                 {id: 'animalitos', label: 'Animalitos'},
                 {id: 'triples', label: 'Triples'},
-                ...(terminalModeProducts.length > 0
-                  ? [{id: 'terminales' as CenterMode, label: 'Terminales'}]
-                  : []),
                 {id: 'tripleta', label: 'Tripleta'},
                 ...(otherModeProducts.length > 0
                   ? [{id: 'otros' as CenterMode, label: 'Otros'}]
@@ -3037,9 +3034,6 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
                 [
                   {id: 'animalitos', label: 'Animalitos'},
                   {id: 'triples', label: 'Triples'},
-                  ...(terminalModeProducts.length > 0
-                    ? [{id: 'terminales' as CenterMode, label: 'Terminales'}]
-                    : []),
                   {id: 'tripleta', label: 'Tripleta'},
                   ...(otherModeProducts.length > 0
                     ? [{id: 'otros' as CenterMode, label: 'Otros'}]
