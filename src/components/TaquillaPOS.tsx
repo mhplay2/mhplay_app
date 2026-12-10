@@ -186,11 +186,6 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
   const [mobileTicketSheetOpen, setMobileTicketSheetOpen] = useState(false);
   const [showMobileKeypad, setShowMobileKeypad] = useState(false);
 
-  const quickAmountOptions = useMemo(
-    () => (currencyOverride === '$' ? [1, 2, 5, 10, 20] : [10, 20, 50, 100, 200]),
-    [currencyOverride]
-  );
-
   const handleMobileKeypadInput = (token: string) => {
     if (token === 'CLEAR') {
       setAnimalInput('');
@@ -1941,55 +1936,31 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
           </select>
         )}
 
-        {/* 2. Compact Active Draws Bar + 1-Tap Horizontal Draw Chips */}
-        <div className="rounded-xl border border-white/10 bg-[#1a1f33] p-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="text-[11px] font-medium text-slate-400">
-                Sorteos seleccionados · {selectedDrawOptions.length} activos
-              </div>
-              <div className="truncate text-xs font-bold text-white">
-                {selectedDrawOptions.length === 0
-                  ? 'Toca un sorteo para comenzar'
-                  : selectedDrawOptions.length === 1
-                  ? `${selectedDrawOptions[0].product.name} · ${formatDrawTime12h(
-                      selectedDrawOptions[0].draw_time
-                    )}`
-                  : `${selectedDrawOptions[0].product.name} ${formatDrawTime12h(
-                      selectedDrawOptions[0].draw_time
-                    )} +${selectedDrawOptions.length - 1} más`}
-              </div>
+        {/* 2. Active Draws Summary + Prominent Choose Lotteries Button */}
+        <div className="rounded-xl border border-white/10 bg-[#1a1f33] p-2.5 space-y-2.5">
+          <div className="min-w-0">
+            <div className="text-[11px] font-medium text-slate-400">
+              Sorteos seleccionados · {selectedDrawOptions.length} activos
             </div>
-            <button
-              type="button"
-              onClick={() => setMobileDrawsSheetOpen(true)}
-              className="min-h-[40px] shrink-0 rounded-lg border border-indigo-400/40 bg-indigo-500/20 px-3 py-1.5 text-xs font-bold text-indigo-100 whitespace-nowrap"
-            >
-              Elegir loterías
-            </button>
+            <div className="truncate text-xs font-bold text-white">
+              {selectedDrawOptions.length === 0
+                ? 'Toca Elegir loterías para comenzar'
+                : selectedDrawOptions.length === 1
+                ? `${selectedDrawOptions[0].product.name} · ${formatDrawTime12h(
+                    selectedDrawOptions[0].draw_time
+                  )}`
+                : `${selectedDrawOptions[0].product.name} ${formatDrawTime12h(
+                    selectedDrawOptions[0].draw_time
+                  )} +${selectedDrawOptions.length - 1} más`}
+            </div>
           </div>
-
-          {openDrawOptions.length > 0 && (
-            <div className="mt-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
-              {openDrawOptions.slice(0, 16).map((opt) => {
-                const active = selectedDrawKeys.includes(opt.key);
-                return (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    onClick={() => toggleDrawKey(opt.key)}
-                    className={`min-h-[36px] shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors whitespace-nowrap ${
-                      active
-                        ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
-                        : 'border-white/10 bg-[#121624] text-slate-300'
-                    }`}
-                  >
-                    {opt.product.code} {formatDrawTime12h(opt.draw_time)}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={() => setMobileDrawsSheetOpen(true)}
+            className="flex min-h-[48px] w-full items-center justify-center rounded-xl border border-indigo-400/50 bg-indigo-500/25 px-4 py-2.5 text-sm font-extrabold text-indigo-50 shadow-sm transition-colors hover:bg-indigo-500/35 active:scale-[0.99]"
+          >
+            Elegir loterías
+          </button>
         </div>
 
         {/* 3. Fast Entry + Quick Amount Chips + Optional Built-In Keypad */}
@@ -2037,40 +2008,18 @@ export const TaquillaPOS: React.FC<TaquillaPOSProps> = ({
             </button>
           </form>
 
-          {/* Quick Amount Presets + Keypad Toggle */}
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex flex-1 items-center gap-1.5 overflow-x-auto">
-              {quickAmountOptions.map((preset) => {
-                const isSelected = Number(amountInput) === preset;
-                return (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setAmountInput(String(preset))}
-                    className={`min-h-[36px] shrink-0 rounded-lg border px-2.5 font-mono text-xs font-extrabold tabular-nums transition-colors ${
-                      isSelected
-                        ? 'border-emerald-400 bg-emerald-500/25 text-emerald-100'
-                        : 'border-white/10 bg-[#121624] text-slate-300'
-                    }`}
-                  >
-                    {currencyOverride}
-                    {preset}
-                  </button>
-                );
-              })}
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowMobileKeypad((v) => !v)}
-              className={`min-h-[36px] shrink-0 rounded-lg border px-2.5 text-[11px] font-bold whitespace-nowrap ${
-                showMobileKeypad
-                  ? 'border-indigo-400 bg-indigo-500/25 text-indigo-100'
-                  : 'border-white/10 bg-[#121624] text-slate-300'
-              }`}
-            >
-              {showMobileKeypad ? 'Ocultar teclado' : 'Teclado'}
-            </button>
-          </div>
+          {/* Keypad Toggle */}
+          <button
+            type="button"
+            onClick={() => setShowMobileKeypad((v) => !v)}
+            className={`min-h-[38px] w-full rounded-lg border px-3 text-xs font-bold transition-colors ${
+              showMobileKeypad
+                ? 'border-indigo-400 bg-indigo-500/25 text-indigo-100'
+                : 'border-white/10 bg-[#121624] text-slate-300'
+            }`}
+          >
+            {showMobileKeypad ? 'Ocultar teclado' : 'Teclado'}
+          </button>
 
           {showMobileKeypad && (
             <div className="grid grid-cols-4 gap-1.5 pt-1">
