@@ -53,14 +53,15 @@ async function callSupabaseRpc(
   token: string | null,
   params: Record<string, unknown> = {}
 ): Promise<unknown> {
+  const baseUrl = env.SUPABASE_URL.trim().replace(/\/+$/, '');
+  const apiKey = env.SUPABASE_PUBLISHABLE_KEY.trim();
   const headers: Record<string, string> = {
-    apikey: env.SUPABASE_PUBLISHABLE_KEY,
-    Authorization: `Bearer ${env.SUPABASE_PUBLISHABLE_KEY}`,
+    apikey: apiKey,
     'Content-Type': 'application/json',
   };
   if (token) headers['x-mhplay-token'] = token;
 
-  const resp = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/${fnName}`, {
+  const resp = await fetch(`${baseUrl}/rest/v1/rpc/${fnName}`, {
     method: 'POST',
     headers,
     body: JSON.stringify(params),
@@ -85,6 +86,7 @@ async function getMasterToken(env: CronEnv, forceNew = false): Promise<string | 
     p_username: env.MHPLAY_MASTER_USERNAME,
     p_password: env.MHPLAY_MASTER_PASSWORD,
     p_portal: 'banca',
+    p_device_id: null,
   })) as {token?: string};
 
   if (!loginRes?.token) {
