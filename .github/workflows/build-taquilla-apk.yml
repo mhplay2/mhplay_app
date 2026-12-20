@@ -1,0 +1,144 @@
+name: Compilar MHplay Taquilla (.APK Android)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'capacitor.config.json'
+      - 'android-native/**'
+      - 'scripts/prepare-android-web.mjs'
+      - 'taquilla.html'
+      - '.github/workflows/build-taquilla-apk.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Configurar Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Configurar Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Instalar Android SDK 36
+        run: |
+          if [ -z "${ANDROID_HOME:-}" ] && [ -n "${ANDROID_SDK_ROOT:-}" ]; then
+            echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+            ANDROID_HOME="$ANDROID_SDK_ROOT"
+          fi
+          SDKMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMGR" --licenses > /dev/null || true
+          "$SDKMGR" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Instalar dependencias
+        run: bun install
+
+      - name: Compilar web de Taquilla (dist-android)
+        run: npm run build:android
+
+      - name: Generar proyecto Android con Capacitor
+        run: |
+          rm -rf android
+          npx cap add android
+          cp android-native/MainActivity.java android/app/src/main/java/com/mhplay/taquilla/MainActivity.java
+          cp android-native/BluetoothThermalPlugin.java android/app/src/main/java/com/mhplay/taquilla/BluetoothThermalPlugin.java
+
+      - name: Configurar permisos Bluetooth, versión e iconos Android
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const manifestPath = "android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(manifestPath, "utf8");
+            const perms = [
+              `<uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />`,
+              `<uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />`,
+              `<uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />`,
+              `<uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />`,
+            ].filter((p) => !xml.includes(`android:name="${p.match(/android:name="([^"]+)"/)[1]}"`));
+            if (perms.length > 0) {
+              xml = xml.replace("<application", perms.join("\n    ") + "\n\n    <application");
+              fs.writeFileSync(manifestPath, xml, "utf8");
+            }
+
+            const gradlePath = "android/app/build.gradle";
+            let gradle = fs.readFileSync(gradlePath, "utf8");
+            const rn = Math.max(1, parseInt(process.env.RUN_NUMBER || "1", 10));
+            gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${rn}`);
+            gradle = gradle.replace(/versionName\s+"[^"]+"/, `versionName "1.0.${rn}"`);
+            fs.writeFileSync(gradlePath, gradle, "utf8");
+          '
+
+          if [ -f public/assets/aistudio/image_ddb9b366.png ]; then
+            SRC_ICON="public/assets/aistudio/image_ddb9b366.png"
+          else
+            SRC_ICON="public/pwa-512x512.png"
+          fi
+          python3 - <<PYEOF || true
+          import os
+          try:
+              from PIL import Image
+          except ImportError:
+              raise SystemExit(0)
+          src = Image.open("${SRC_ICON}").convert("RGBA")
+          sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+          for folder, sz in sizes.items():
+              out_dir = os.path.join("android/app/src/main/res", folder)
+              if not os.path.isdir(out_dir):
+                  continue
+              resized = src.resize((sz, sz), Image.LANCZOS)
+              for name in ("ic_launcher.png", "ic_launcher_round.png", "ic_launcher_foreground.png"):
+                  resized.save(os.path.join(out_dir, name))
+          PYEOF
+
+      - name: Sincronizar Capacitor Android
+        run: npx cap sync android
+
+      - name: Compilar MHplay-Taquilla.apk
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../MHplay-Taquilla.apk
+
+      - name: Subir artefacto descargable (MHplay-Taquilla.apk)
+        uses: actions/upload-artifact@v4
+        with:
+          name: MHplay-Taquilla-Android-APK
+          path: MHplay-Taquilla.apk
+
+      - name: Publicar release Android (sin sobrescribir el release latest de Windows)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          TAG="taquilla-android-latest"
+          VER="1.0.${RUN_NUMBER}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release delete "$TAG" --yes --cleanup-tag
+          fi
+          gh release create "$TAG" "MHplay-Taquilla.apk" \
+            --title "MHplay Taquilla Android v${VER}" \
+            --notes "APK oficial de MHplay Taquilla v${VER} con soporte nativo de impresión térmica Bluetooth ESC/POS." \
+            --latest=false

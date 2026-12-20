@@ -1,0 +1,13 @@
+{
+  "appId": "com.mhplay.taquilla",
+  "appName": "MHplay Taquilla",
+  "webDir": "dist-android",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}

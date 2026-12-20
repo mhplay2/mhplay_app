@@ -13,9 +13,11 @@ if (!fs.existsSync(taquillaHtml)) {
 // Promote taquilla.html as the APK root entry point
 fs.copyFileSync(taquillaHtml, indexHtml);
 
-// Remove heavy Windows desktop bundles from APK assets
-if (fs.existsSync(downloadsDir)) {
-  fs.rmSync(downloadsDir, {recursive: true, force: true});
+// Remove heavy Windows desktop bundles and server/hosting files from APK assets
+for (const unused of [downloadsDir, path.join(distAndroidDir, 'supabase'), path.join(distAndroidDir, '_headers'), path.join(distAndroidDir, '_redirects')]) {
+  if (fs.existsSync(unused)) {
+    fs.rmSync(unused, {recursive: true, force: true});
+  }
 }
 
 // Remove leftover PWA service worker files inside native APK bundle
