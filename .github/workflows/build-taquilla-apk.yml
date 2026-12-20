@@ -135,10 +135,16 @@ jobs:
         run: |
           TAG="taquilla-android-latest"
           VER="1.0.${RUN_NUMBER}"
+          NOTES="APK oficial de MHplay Taquilla v${VER} con soporte nativo de impresión térmica Bluetooth ESC/POS."
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release delete "$TAG" --yes --cleanup-tag
+            gh release upload "$TAG" "MHplay-Taquilla.apk" --clobber
+            gh release edit "$TAG" \
+              --title "MHplay Taquilla Android v${VER}" \
+              --notes "$NOTES" \
+              --latest=false
+          else
+            gh release create "$TAG" "MHplay-Taquilla.apk" \
+              --title "MHplay Taquilla Android v${VER}" \
+              --notes "$NOTES" \
+              --latest=false
           fi
-          gh release create "$TAG" "MHplay-Taquilla.apk" \
-            --title "MHplay Taquilla Android v${VER}" \
-            --notes "APK oficial de MHplay Taquilla v${VER} con soporte nativo de impresión térmica Bluetooth ESC/POS." \
-            --latest=false
