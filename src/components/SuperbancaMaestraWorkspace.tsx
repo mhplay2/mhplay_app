@@ -1,4 +1,4 @@
-import React, {useCallback, useEffect, useState} from 'react';
+import React, {useCallback, useState} from 'react';
 import {BarChart3, Download, Eye, LogOut, Menu, Printer, RefreshCw, X} from 'lucide-react';
 import {api} from '../lib/api';
 import {
@@ -22,8 +22,19 @@ export const SuperbancaMaestraWorkspace: React.FC<SuperbancaMaestraWorkspaceProp
   const [toDate, setToDate] = useState(getLocalTodayISO());
   const [selectedSuperbancaId, setSelectedSuperbancaId] = useState<number>(0);
   const [report, setReport] = useState<MaestraSalesReportResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [assignedSuperbancas, setAssignedSuperbancas] = useState<
+    MaestraSalesReportResponse['assigned_superbancas']
+  >([]);
+  const [accesoTodas, setAccesoTodas] = useState<boolean>(false);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const clearLoadedReport = () => {
+    setReport(null);
+    setHasLoaded(false);
+    setError(null);
+  };
 
   const loadSalesReport = useCallback(async () => {
     setLoading(true);
@@ -35,6 +46,9 @@ export const SuperbancaMaestraWorkspace: React.FC<SuperbancaMaestraWorkspaceProp
         superbanca_id: selectedSuperbancaId,
       });
       setReport(res);
+      setAssignedSuperbancas(res.assigned_superbancas || []);
+      setAccesoTodas(Boolean(res.acceso_todas));
+      setHasLoaded(true);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'No se pudo cargar el reporte consolidado de ventas.'
@@ -43,10 +57,6 @@ export const SuperbancaMaestraWorkspace: React.FC<SuperbancaMaestraWorkspaceProp
       setLoading(false);
     }
   }, [fromDate, toDate, selectedSuperbancaId]);
-
-  useEffect(() => {
-    loadSalesReport();
-  }, [loadSalesReport]);
 
   const clampRangeMax7Days = (fIso: string, tIso: string): {from: string; to: string} => {
     const safeTo = /^\d{4}-\d{2}-\d{2}$/.test(tIso) ? tIso : getLocalTodayISO();
@@ -68,6 +78,7 @@ export const SuperbancaMaestraWorkspace: React.FC<SuperbancaMaestraWorkspaceProp
     start.setDate(end.getDate() - safeDays);
     const fmt = (d: Date) =>
       `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    clearLoadedReport();
     if (safeDays === 1) {
       const y = fmt(start);
       setFromDate(y);
@@ -84,7 +95,9 @@ export const SuperbancaMaestraWorkspace: React.FC<SuperbancaMaestraWorkspaceProp
   };
 
   const exportCsv = () => {
-    if (!report) return;
+    if (!hasLoaded || !report || (report.by_superbanca.length === 0 && report.by_banca.length === 0)) {
+      return;
+    }
     const headers = [
       'Tipo',
       'Codigo',
@@ -146,6 +159,9 @@ export const SuperbancaMaestraWorkspace: React.FC<SuperbancaMaestraWorkspaceProp
   };
 
   const handlePrintPdf = () => {
+    if (!hasLoaded || !report || (report.by_superbanca.length === 0 && report.by_banca.length === 0)) {
+      return;
+    }
     document.body.setAttribute('data-print-mode', 'report');
     const cleanup = () => {
       document.body.removeAttribute('data-print-mode');
@@ -273,6 +289,7 @@ export const SuperbancaMaestraWorkspace: React.FC<SuperbancaMaestraWorkspaceProp
                     const clamped = clampRangeMax7Days(e.target.value, toDate);
                     setFromDate(clamped.from);
                     setToDate(clamped.to);
+                    clearLoadedReport();
                   }}
                   className="mt-1 rounded-lg border border-white/15 bg-[#0b131b] px-2.5 py-1.5 font-mono text-xs text-white focus:border-emerald-400 focus:outline-none"
                 />
@@ -286,6 +303,7 @@ export const SuperbancaMaestraWorkspace: React.FC<SuperbancaMaestraWorkspaceProp
                     const clamped = clampRangeMax7Days(fromDate, e.target.value);
                     setFromDate(clamped.from);
                     setToDate(clamped.to);
+                    clearLoadedReport();
                   }}
                   className="mt-1 rounded-lg border border-white/15 bg-[#0b131b] px-2.5 py-1.5 font-mono text-xs text-white focus:border-emerald-400 focus:outline-none"
                 />
@@ -296,15 +314,20 @@ export const SuperbancaMaestraWorkspace: React.FC<SuperbancaMaestraWorkspaceProp
                 </label>
                 <select
                   value={selectedSuperbancaId}
-                  onChange={(e) => setSelectedSuperbancaId(Number(e.target.value))}
+                  onChange={(e) => {
+                    setSelectedSuperbancaId(Number(e.target.value));
+                    clearLoadedReport();
+                  }}
                   className="mt-1 rounded-lg border border-white/15 bg-[#0b131b] px-3 py-1.5 text-xs text-white focus:border-emerald-400 focus:outline-none"
                 >
                   <option value={0}>
-                    {report?.acceso_todas
+                    {accesoTodas
                       ? 'Todas las Superbancas de la red'
-                      : `Todas mis asignadas (${report?.assigned_superbancas.length ?? 0})`}
+                      : assignedSuperbancas.length > 0
+                      ? `Todas mis asignadas (${assignedSuperbancas.length})`
+                      : 'Todas las Superbancas asignadas'}
                   </option>
-                  {(report?.assigned_superbancas || []).map((sb) => (
+                  {assignedSuperbancas.map((sb) => (
                     <option key={sb.id} value={sb.id}>
                       {sb.name} ({sb.code})
                     </option>
@@ -333,8 +356,13 @@ export const SuperbancaMaestraWorkspace: React.FC<SuperbancaMaestraWorkspaceProp
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={loadSalesReport}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/[0.12] whitespace-nowrap shrink-0"
+                disabled={loading}
+                onClick={() => void loadSalesReport()}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold text-white whitespace-nowrap shrink-0 disabled:opacity-60 ${
+                  !hasLoaded
+                    ? 'btn-emerald border-emerald-400/40'
+                    : 'border-white/15 bg-white/[0.06] hover:bg-white/[0.12]'
+                }`}
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
                 Actualizar
@@ -342,8 +370,13 @@ export const SuperbancaMaestraWorkspace: React.FC<SuperbancaMaestraWorkspaceProp
               <button
                 type="button"
                 onClick={handlePrintPdf}
-                disabled={!report}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/[0.12] disabled:opacity-50 whitespace-nowrap shrink-0"
+                disabled={
+                  loading ||
+                  !hasLoaded ||
+                  !report ||
+                  (report.by_superbanca.length === 0 && report.by_banca.length === 0)
+                }
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/[0.12] disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0"
               >
                 <Printer className="h-3.5 w-3.5" />
                 Exportar PDF / Imprimir
@@ -351,8 +384,13 @@ export const SuperbancaMaestraWorkspace: React.FC<SuperbancaMaestraWorkspaceProp
               <button
                 type="button"
                 onClick={exportCsv}
-                disabled={!report}
-                className="btn-emerald inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/30 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 whitespace-nowrap shrink-0"
+                disabled={
+                  loading ||
+                  !hasLoaded ||
+                  !report ||
+                  (report.by_superbanca.length === 0 && report.by_banca.length === 0)
+                }
+                className="btn-emerald inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/30 px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0"
               >
                 <Download className="h-3.5 w-3.5" />
                 Exportar CSV
@@ -366,6 +404,22 @@ export const SuperbancaMaestraWorkspace: React.FC<SuperbancaMaestraWorkspaceProp
             </div>
           )}
 
+          {!hasLoaded || !report ? (
+            <div className="glass-surface flex flex-col items-center justify-center rounded-xl border border-dashed border-white/15 px-6 py-16 text-center">
+              <BarChart3 className="h-9 w-9 text-slate-500" />
+              <h2 className="mt-3 font-display text-sm font-bold text-white">
+                {loading
+                  ? 'Consultando cifras consolidadas...'
+                  : 'Seleccione el alcance y las fechas para consultar'}
+              </h2>
+              <p className="mt-1.5 max-w-md text-xs text-slate-400">
+                {loading
+                  ? 'Por favor espere mientras se cargan los consolidados de Superbancas, Bancas y Productos.'
+                  : 'Elija el alcance (todas o una superbanca específica) y el rango de fechas. Los KPIs, consolidados y tablas solo se consultarán y mostrarán al pulsar Actualizar.'}
+              </p>
+            </div>
+          ) : (
+            <>
           {/* KPI Strip */}
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
             <div className="kpi-glow rounded-xl border border-white/10 p-4">
@@ -695,6 +749,8 @@ export const SuperbancaMaestraWorkspace: React.FC<SuperbancaMaestraWorkspaceProp
                 </tbody>
               </table>
             </div>
+          )}
+            </>
           )}
         </main>
       </div>

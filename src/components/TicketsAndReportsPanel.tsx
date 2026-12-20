@@ -140,11 +140,14 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
   const [report, setReport] = useState<SalesReportResponse | null>(null);
   const [scopedSalesTickets, setScopedSalesTickets] = useState<Ticket[]>([]);
   const [productSearch, setProductSearch] = useState('');
+  const [hasLoadedGeneral, setHasLoadedGeneral] = useState(false);
+  const [hasLoadedProducts, setHasLoadedProducts] = useState(false);
 
   // Category 2 (Tickets) state
   const [ticketStatusTab, setTicketStatusTab] = useState<TicketFilterTab>('vendidos');
   const [ticketPage, setTicketPage] = useState(0);
   const [tickets, setTickets] = useState<Ticket[]>([]);
+  const [hasLoadedTickets, setHasLoadedTickets] = useState(false);
   const [search, setSearch] = useState('');
   const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
@@ -231,60 +234,89 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
     [mode, activeHierarchyRootId, isInSubtree]
   );
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const clamped = clampIsoRangeMax7Days(fromDate, toDate);
-      if (activeSection === 'ventas_general' || activeSection === 'ventas_productos') {
-        const needsScopedTickets =
-          activeSection === 'ventas_productos' && activeHierarchyRootId !== null;
-        const [repRes, tkRes] = await Promise.all([
-          api.getReports(clamped.from, clamped.to),
-          needsScopedTickets
-            ? api.getTickets({status: 'vendidos', from: clamped.from, to: clamped.to, limit: 300})
-            : Promise.resolve(null),
-        ]);
-        setReport(repRes);
-        if (tkRes) {
-          setScopedSalesTickets(tkRes.tickets || []);
-        }
-      } else if (activeSection === 'tickets') {
-        const res = await api.getTickets({
-          status: ticketStatusTab,
-          from: clamped.from,
-          to: clamped.to,
-          search: search.trim() || undefined,
-          limit: TICKETS_PAGE_SIZE,
-          offset: ticketPage * TICKETS_PAGE_SIZE,
-        });
-        setTickets(res.tickets || []);
-      } else if (activeSection === 'resultados') {
-        const res = await api.getDraws({
-          from: resultDate,
-          to: resultDate,
-          product_id: Number(resultProductId) || 0,
-          limit: 250,
-        });
-        setDraws(res.draws || []);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [
-    activeSection,
-    activeHierarchyRootId,
-    fromDate,
-    toDate,
-    ticketStatusTab,
-    ticketPage,
-    search,
-    resultProductId,
-    resultDate,
-  ]);
+  const clearLoadedReports = useCallback(() => {
+    setReport(null);
+    setScopedSalesTickets([]);
+    setHasLoadedGeneral(false);
+    setHasLoadedProducts(false);
+    setTickets([]);
+    setHasLoadedTickets(false);
+    setTicketPage(0);
+  }, []);
 
+  const clearLoadedTickets = useCallback(() => {
+    setTickets([]);
+    setHasLoadedTickets(false);
+    setTicketPage(0);
+  }, []);
+
+  const loadData = useCallback(
+    async (overrideTicketPage?: number) => {
+      setLoading(true);
+      try {
+        const clamped = clampIsoRangeMax7Days(fromDate, toDate);
+        if (activeSection === 'ventas_general' || activeSection === 'ventas_productos') {
+          const needsScopedTickets =
+            activeSection === 'ventas_productos' && activeHierarchyRootId !== null;
+          const [repRes, tkRes] = await Promise.all([
+            api.getReports(clamped.from, clamped.to),
+            needsScopedTickets
+              ? api.getTickets({status: 'vendidos', from: clamped.from, to: clamped.to, limit: 300})
+              : Promise.resolve(null),
+          ]);
+          setReport(repRes);
+          if (activeSection === 'ventas_general') {
+            setHasLoadedGeneral(true);
+          } else {
+            setScopedSalesTickets(tkRes?.tickets || []);
+            setHasLoadedProducts(true);
+          }
+        } else if (activeSection === 'tickets') {
+          const targetPage =
+            typeof overrideTicketPage === 'number' ? overrideTicketPage : ticketPage;
+          const res = await api.getTickets({
+            status: ticketStatusTab,
+            from: clamped.from,
+            to: clamped.to,
+            search: search.trim() || undefined,
+            limit: TICKETS_PAGE_SIZE,
+            offset: targetPage * TICKETS_PAGE_SIZE,
+          });
+          setTicketPage(targetPage);
+          setTickets(res.tickets || []);
+          setHasLoadedTickets(true);
+        } else if (activeSection === 'resultados') {
+          const res = await api.getDraws({
+            from: resultDate,
+            to: resultDate,
+            product_id: Number(resultProductId) || 0,
+            limit: 250,
+          });
+          setDraws(res.draws || []);
+        }
+      } finally {
+        setLoading(false);
+      }
+    },
+    [
+      activeSection,
+      activeHierarchyRootId,
+      fromDate,
+      toDate,
+      ticketStatusTab,
+      ticketPage,
+      search,
+      resultProductId,
+      resultDate,
+    ]
+  );
+
+  // Solo consultar automáticamente la sección de resultados; los reportes de
+  // ventas generales, ventas por productos y tickets se cargan al pulsar Actualizar.
   useEffect(() => {
-    loadData();
-  }, [loadData, refreshSignal]);
+    if (activeSection !== 'resultados') return;
+    void loadData();
+  }, [activeSection, resultDate, resultProductId, refreshSignal]);
 
   useEffect(() => {
     if (activeSection !== 'resultados') return;
@@ -321,6 +353,7 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
     const fmt = (d: Date) =>
       `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     setTicketPage(0);
+    clearLoadedReports();
     if (safeDaysBack === 1) {
       const y = fmt(start);
       setFromDate(y);
@@ -483,8 +516,9 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
         setReportListeroId(String(targetNode.id));
         setReportAgenciaId('all');
       }
+      clearLoadedReports();
     },
-    [nodes]
+    [nodes, clearLoadedReports]
   );
 
   const handleNavigateBreadcrumb = useCallback(
@@ -511,8 +545,9 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
 
         return newPath;
       });
+      clearLoadedReports();
     },
-    []
+    [clearLoadedReports]
   );
 
   const handleGoBackOneLevel = useCallback(() => {
@@ -545,16 +580,17 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
     if (userRootNode) {
       setDrillPath([userRootNode]);
     }
+    clearLoadedReports();
   };
 
   const filteredReport = useMemo(() => {
-    if (!report) return null;
+    if (!hasLoadedGeneral || !report) return null;
     return {
       ...report,
       summary: currentLevelSummary,
       by_node: currentLevelReportRows,
     };
-  }, [report, currentLevelSummary, currentLevelReportRows]);
+  }, [hasLoadedGeneral, report, currentLevelSummary, currentLevelReportRows]);
 
   const productBreakdownRows = useMemo<ProductReportRow[]>(() => {
     let base: ProductReportRow[] = [];
@@ -722,7 +758,14 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
   };
 
   const exportCsvGeneral = () => {
-    if (!filteredReport || !permissions.rep_exportar_csv) return;
+    if (
+      !hasLoadedGeneral ||
+      !filteredReport ||
+      filteredReport.by_node.length === 0 ||
+      !permissions.rep_exportar_csv
+    ) {
+      return;
+    }
     const headers = [
       'Codigo',
       'Nombre',
@@ -796,6 +839,7 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
   };
 
   const handlePrintPdfReport = () => {
+    if (!hasLoadedGeneral || !filteredReport || filteredReport.by_node.length === 0) return;
     document.body.setAttribute('data-print-mode', 'report');
     const cleanup = () => {
       document.body.removeAttribute('data-print-mode');
@@ -809,7 +853,13 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
   };
 
   const exportCsvProducts = () => {
-    if (!permissions.rep_exportar_csv) return;
+    if (
+      !hasLoadedProducts ||
+      productBreakdownRows.length === 0 ||
+      !permissions.rep_exportar_csv
+    ) {
+      return;
+    }
     const headers = ['Codigo', 'Producto', 'Tipo_Juego', 'Jugadas', 'Total_Jugado', 'Premios', 'Saldo_Neto'];
     const rows = productBreakdownRows.map((p) => [
       p.code,
@@ -834,6 +884,14 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
 
   const isFinancialCategory =
     activeSection === 'ventas_general' || activeSection === 'ventas_productos';
+  const canExportGeneral =
+    hasLoadedGeneral && Boolean(filteredReport) && (filteredReport?.by_node.length ?? 0) > 0 && !loading;
+  const canExportProducts =
+    hasLoadedProducts && productBreakdownRows.length > 0 && !loading;
+  const isCurrentSectionPendingLoad =
+    (activeSection === 'ventas_general' && !hasLoadedGeneral) ||
+    (activeSection === 'ventas_productos' && !hasLoadedProducts) ||
+    (activeSection === 'tickets' && !hasLoadedTickets);
 
   return (
     <div className="space-y-5">
@@ -888,7 +946,7 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
                 const clamped = clampIsoRangeMax7Days(e.target.value, toDate);
                 setFromDate(clamped.from);
                 setToDate(clamped.to);
-                setTicketPage(0);
+                clearLoadedReports();
               }}
               className="rounded-lg border border-white/15 bg-[#0b131b] px-2.5 py-1.5 font-mono text-xs text-white focus:border-emerald-400 focus:outline-none"
             />
@@ -900,14 +958,19 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
                 const clamped = clampIsoRangeMax7Days(fromDate, e.target.value);
                 setFromDate(clamped.from);
                 setToDate(clamped.to);
-                setTicketPage(0);
+                clearLoadedReports();
               }}
               className="rounded-lg border border-white/15 bg-[#0b131b] px-2.5 py-1.5 font-mono text-xs text-white focus:border-emerald-400 focus:outline-none"
             />
             <button
               type="button"
-              onClick={loadData}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-semibold text-slate-200 transition-colors hover:bg-white/[0.12] hover:text-white whitespace-nowrap shrink-0"
+              disabled={loading}
+              onClick={() => void loadData()}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 ${
+                isCurrentSectionPendingLoad
+                  ? 'btn-emerald border-emerald-400/40 text-white shadow-sm'
+                  : 'border-white/15 bg-white/[0.06] text-slate-200 hover:bg-white/[0.12] hover:text-white'
+              }`}
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
               Actualizar
@@ -938,6 +1001,7 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
                       );
                     }
                   }
+                  clearLoadedReports();
                 }}
                 className="rounded-lg border border-white/15 bg-[#0b131b] px-2.5 py-1.5 text-xs text-white focus:border-emerald-400 focus:outline-none"
               >
@@ -987,6 +1051,7 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
                       setDrillPath(path);
                     }
                   }
+                  clearLoadedReports();
                 }}
                 className="rounded-lg border border-white/15 bg-[#0b131b] px-2.5 py-1.5 text-xs text-white focus:border-emerald-400 focus:outline-none"
               >
@@ -1000,7 +1065,10 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
 
               <select
                 value={reportAgenciaId}
-                onChange={(e) => setReportAgenciaId(e.target.value)}
+                onChange={(e) => {
+                  setReportAgenciaId(e.target.value);
+                  clearLoadedReports();
+                }}
                 className="rounded-lg border border-white/15 bg-[#0b131b] px-2.5 py-1.5 text-xs text-white focus:border-emerald-400 focus:outline-none"
               >
                 <option value="all">Todas las Agencias</option>
@@ -1116,12 +1184,13 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
               </button>
             </div>
 
-            {activeSection === 'ventas_general' && report && (
+            {activeSection === 'ventas_general' && (
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  disabled={!canExportGeneral}
                   onClick={handlePrintPdfReport}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-3.5 py-1.5 text-xs font-semibold text-slate-100 transition-colors hover:bg-white/[0.12] whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-3.5 py-1.5 text-xs font-semibold text-slate-100 transition-colors hover:bg-white/[0.12] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-white/[0.06] whitespace-nowrap shrink-0"
                 >
                   <Printer className="h-3.5 w-3.5" />
                   Exportar PDF / Imprimir
@@ -1129,8 +1198,9 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
                 {permissions.rep_exportar_csv && (
                   <button
                     type="button"
+                    disabled={!canExportGeneral}
                     onClick={exportCsvGeneral}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-3.5 py-1.5 text-xs font-semibold text-slate-100 transition-colors hover:bg-white/[0.12] whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-3.5 py-1.5 text-xs font-semibold text-slate-100 transition-colors hover:bg-white/[0.12] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-white/[0.06] whitespace-nowrap shrink-0"
                   >
                     <Download className="h-3.5 w-3.5" />
                     Exportar CSV
@@ -1154,8 +1224,9 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
                 {permissions.rep_exportar_csv && (
                   <button
                     type="button"
+                    disabled={!canExportProducts}
                     onClick={exportCsvProducts}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-3.5 py-1.5 text-xs font-semibold text-slate-100 transition-colors hover:bg-white/[0.12] whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-3.5 py-1.5 text-xs font-semibold text-slate-100 transition-colors hover:bg-white/[0.12] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-white/[0.06] whitespace-nowrap shrink-0"
                   >
                     <Download className="h-3.5 w-3.5" />
                     Exportar CSV
@@ -1166,6 +1237,22 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
           </div>
 
           {/* Sub-vista 1A: Reporte General de Ventas */}
+          {activeSection === 'ventas_general' && !filteredReport && (
+            <div className="glass-surface flex flex-col items-center justify-center rounded-xl border border-dashed border-white/15 px-6 py-14 text-center">
+              <BarChart3 className="h-9 w-9 text-slate-500" />
+              <h3 className="mt-3 font-display text-sm font-bold text-white">
+                {loading
+                  ? 'Consultando Reporte General de Ventas...'
+                  : 'Seleccione el alcance y las fechas para consultar'}
+              </h3>
+              <p className="mt-1.5 max-w-md text-xs text-slate-400">
+                {loading
+                  ? 'Por favor espere mientras se obtienen los totales y consolidados.'
+                  : 'Elija el alcance deseado (toda la red o una banca, listero o agencia específica) y el rango de fechas. Los indicadores, consolidados y tablas solo se consultarán y mostrarán al pulsar Actualizar.'}
+              </p>
+            </div>
+          )}
+
           {activeSection === 'ventas_general' && filteredReport && (
             <div className="space-y-6">
               <div className="grid grid-cols-2 gap-4 lg:grid-cols-6">
@@ -1618,7 +1705,23 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
           )}
 
           {/* Sub-vista 1B: Ventas por Productos */}
-          {activeSection === 'ventas_productos' && (
+          {activeSection === 'ventas_productos' && !hasLoadedProducts && (
+            <div className="glass-surface flex flex-col items-center justify-center rounded-xl border border-dashed border-white/15 px-6 py-14 text-center">
+              <Grid2x2 className="h-9 w-9 text-slate-500" />
+              <h3 className="mt-3 font-display text-sm font-bold text-white">
+                {loading
+                  ? 'Calculando ventas por producto...'
+                  : 'Seleccione el alcance y las fechas para consultar'}
+              </h3>
+              <p className="mt-1.5 max-w-md text-xs text-slate-400">
+                {loading
+                  ? 'Por favor espere mientras se consolida el movimiento por producto y lotería.'
+                  : 'Elija el alcance deseado (toda la red o una banca, listero o agencia específica) y el rango de fechas. Los indicadores y el desglose por producto solo se mostrarán al pulsar Actualizar.'}
+              </p>
+            </div>
+          )}
+
+          {activeSection === 'ventas_productos' && hasLoadedProducts && (
             <div className="space-y-5">
               <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
                 <div className="kpi-glow rounded-xl border border-white/10 p-4">
@@ -1758,7 +1861,7 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
                   type="button"
                   onClick={() => {
                     setTicketStatusTab(tab.id);
-                    setTicketPage(0);
+                    clearLoadedTickets();
                   }}
                   className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                     ticketStatusTab === tab.id
@@ -1778,7 +1881,7 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
-                  setTicketPage(0);
+                  clearLoadedTickets();
                 }}
                 placeholder="Buscar serial, PIN o agencia..."
                 className="w-full rounded-lg border border-white/15 bg-[#0b131b] py-1.5 pr-3 pl-8 text-xs text-white placeholder:text-slate-500 focus:border-emerald-400 focus:outline-none"
@@ -1786,159 +1889,177 @@ export const TicketsAndReportsPanel: React.FC<TicketsAndReportsPanelProps> = ({
             </div>
           </div>
 
-          <div className="glass-surface overflow-x-auto rounded-xl border border-white/10">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-white/10 bg-white/[0.04] font-semibold text-slate-300">
-                <tr>
-                  <th className="px-4 py-3.5">Serial / PIN</th>
-                  <th className="px-4 py-3.5">Fecha / Agencia</th>
-                  <th className="px-4 py-3.5">Resumen Jugadas</th>
-                  <th className="px-4 py-3.5 text-right">Apostado</th>
-                  <th className="px-4 py-3.5 text-right">Premio</th>
-                  <th className="px-4 py-3.5">Estado</th>
-                  <th className="px-4 py-3.5 text-right">Acciones</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/[0.08]">
-                {loading ? (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
-                      Consultando tickets...
-                    </td>
-                  </tr>
-                ) : filteredTickets.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-10 text-center text-sm text-slate-400">
-                      No se encontraron tickets en esta categoría para las fechas y jerarquía seleccionadas.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredTickets.map((t) => (
-                    <tr key={t.id} className="transition-colors hover:bg-white/[0.03]">
-                      <td className="px-4 py-3.5 font-mono tabular-nums">
-                        <div className="font-bold text-white">{t.serial}</div>
-                        <div className="text-[11px] text-slate-400">PIN {t.verification_code}</div>
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <div className="font-semibold text-white">{t.agency_name}</div>
-                        <div className="font-mono text-[11px] text-slate-400 tabular-nums">
-                          {t.created_at.slice(0, 16)}
-                        </div>
-                      </td>
-                      <td className="max-w-xs px-4 py-3.5 text-slate-300">
-                        <div className="space-y-0.5">
-                          <div className="truncate font-medium">
-                            {t.items.length} jugada{t.items.length === 1 ? '' : 's'}:{' '}
-                            {t.items
-                              .slice(0, 3)
-                              .map((i) => {
-                                const isMulti =
-                                  (Array.isArray(i.selections) && i.selections.length > 1) ||
-                                  i.game_type_code === 'TRIPLETAS';
-                                const prefix = isMulti ? `[${i.game_type_code || 'COMB'}] ` : '';
-                                return `${prefix}${i.product_code} #${i.animal_number} (${formatDrawTime12h(
-                                  i.draw_time
-                                )})`;
-                              })
-                              .join(', ')}
-                            {t.items.length > 3 ? ` +${t.items.length - 3}` : ''}
-                          </div>
-                          {t.items.some((i) => Array.isArray(i.selections) && i.selections.length > 1) && (
-                            <div className="flex flex-wrap gap-1">
-                              {t.items
-                                .filter((i) => Array.isArray(i.selections) && i.selections.length > 1)
-                                .slice(0, 2)
-                                .map((i) => (
-                                  <span
-                                    key={i.id}
-                                    className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-200"
-                                  >
-                                    TRIPLETA #{i.animal_number}
-                                    {Array.isArray(i.hits) && i.hits.length > 0 && (
-                                      <span className="text-emerald-300">
-                                        ({i.hits.length}/{i.selections?.length})
-                                      </span>
-                                    )}
-                                  </span>
-                                ))}
-                            </div>
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3.5 text-right font-mono font-semibold text-white tabular-nums">
-                        {formatMoney(t.total_amount, t.currency)}
-                      </td>
-                      <td className="px-4 py-3.5 text-right font-mono font-bold text-emerald-300 tabular-nums">
-                        {t.total_prize > 0 ? formatMoney(t.total_prize, t.currency) : '—'}
-                      </td>
-                      <td className={`px-4 py-3.5 ${STATUS_TEXT_COLOR[t.status]}`}>
-                        <div>{STATUS_LABELS[t.status]}</div>
-                        {t.paid_at && (
-                          <div className="font-mono text-[10px] font-normal text-slate-400">
-                            {t.paid_at.slice(0, 16)}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3.5 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedTicket(t)}
-                            className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-white/[0.06] px-2.5 py-1 font-medium text-slate-200 transition-colors hover:bg-white/[0.12] hover:text-white whitespace-nowrap shrink-0"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                            Ver
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onPrintTicket(t)}
-                            className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-white/[0.06] px-2.5 py-1 font-medium text-slate-200 transition-colors hover:bg-white/[0.12] hover:text-white whitespace-nowrap shrink-0"
-                          >
-                            <Printer className="h-3.5 w-3.5" />
-                            Imprimir
-                          </button>
-                          {t.status === 'premiado' && permissions.act_pagar_ticket && (
-                            <button
-                              type="button"
-                              onClick={() => handlePayTicket(t)}
-                              className="btn-emerald inline-flex items-center gap-1 rounded-md border border-emerald-400/30 px-2.5 py-1 font-semibold text-white whitespace-nowrap shrink-0"
-                            >
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              Pagar
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-            <span className="font-mono tabular-nums">
-              Página {ticketPage + 1} · {filteredTickets.length} ticket(s) mostrados (máx. {TICKETS_PAGE_SIZE} por página)
-            </span>
-            <div className="inline-flex items-center gap-2">
-              <button
-                type="button"
-                disabled={loading || ticketPage === 0}
-                onClick={() => setTicketPage((p) => Math.max(0, p - 1))}
-                className="rounded-lg border border-white/15 bg-white/[0.05] px-3 py-1.5 font-semibold text-slate-200 transition-colors hover:bg-white/[0.1] disabled:opacity-40"
-              >
-                Anterior
-              </button>
-              <button
-                type="button"
-                disabled={loading || tickets.length < TICKETS_PAGE_SIZE}
-                onClick={() => setTicketPage((p) => p + 1)}
-                className="rounded-lg border border-white/15 bg-white/[0.05] px-3 py-1.5 font-semibold text-slate-200 transition-colors hover:bg-white/[0.1] disabled:opacity-40"
-              >
-                Siguiente
-              </button>
+          {!hasLoadedTickets ? (
+            <div className="glass-surface flex flex-col items-center justify-center rounded-xl border border-dashed border-white/15 px-6 py-14 text-center">
+              <TicketIcon className="h-9 w-9 text-slate-500" />
+              <h3 className="mt-3 font-display text-sm font-bold text-white">
+                {loading
+                  ? 'Consultando tickets...'
+                  : 'Seleccione el alcance, estado y fechas para consultar'}
+              </h3>
+              <p className="mt-1.5 max-w-md text-xs text-slate-400">
+                {loading
+                  ? 'Por favor espere mientras se obtienen los tickets del período seleccionado.'
+                  : 'Elija el alcance deseado (toda la red o una banca, listero o agencia específica), el estado del ticket y el rango de fechas. La tabla de tickets solo se consultará y mostrará al pulsar Actualizar.'}
+              </p>
             </div>
-          </div>
+          ) : (
+            <>
+              <div className="glass-surface overflow-x-auto rounded-xl border border-white/10">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-white/10 bg-white/[0.04] font-semibold text-slate-300">
+                    <tr>
+                      <th className="px-4 py-3.5">Serial / PIN</th>
+                      <th className="px-4 py-3.5">Fecha / Agencia</th>
+                      <th className="px-4 py-3.5">Resumen Jugadas</th>
+                      <th className="px-4 py-3.5 text-right">Apostado</th>
+                      <th className="px-4 py-3.5 text-right">Premio</th>
+                      <th className="px-4 py-3.5">Estado</th>
+                      <th className="px-4 py-3.5 text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.08]">
+                    {loading ? (
+                      <tr>
+                        <td colSpan={7} className="px-4 py-8 text-center text-slate-400">
+                          Consultando tickets...
+                        </td>
+                      </tr>
+                    ) : filteredTickets.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-4 py-10 text-center text-sm text-slate-400">
+                          No se encontraron tickets en esta categoría para las fechas y jerarquía seleccionadas.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredTickets.map((t) => (
+                        <tr key={t.id} className="transition-colors hover:bg-white/[0.03]">
+                          <td className="px-4 py-3.5 font-mono tabular-nums">
+                            <div className="font-bold text-white">{t.serial}</div>
+                            <div className="text-[11px] text-slate-400">PIN {t.verification_code}</div>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <div className="font-semibold text-white">{t.agency_name}</div>
+                            <div className="font-mono text-[11px] text-slate-400 tabular-nums">
+                              {t.created_at.slice(0, 16)}
+                            </div>
+                          </td>
+                          <td className="max-w-xs px-4 py-3.5 text-slate-300">
+                            <div className="space-y-0.5">
+                              <div className="truncate font-medium">
+                                {t.items.length} jugada{t.items.length === 1 ? '' : 's'}:{' '}
+                                {t.items
+                                  .slice(0, 3)
+                                  .map((i) => {
+                                    const isMulti =
+                                      (Array.isArray(i.selections) && i.selections.length > 1) ||
+                                      i.game_type_code === 'TRIPLETAS';
+                                    const prefix = isMulti ? `[${i.game_type_code || 'COMB'}] ` : '';
+                                    return `${prefix}${i.product_code} #${i.animal_number} (${formatDrawTime12h(
+                                      i.draw_time
+                                    )})`;
+                                  })
+                                  .join(', ')}
+                                {t.items.length > 3 ? ` +${t.items.length - 3}` : ''}
+                              </div>
+                              {t.items.some((i) => Array.isArray(i.selections) && i.selections.length > 1) && (
+                                <div className="flex flex-wrap gap-1">
+                                  {t.items
+                                    .filter((i) => Array.isArray(i.selections) && i.selections.length > 1)
+                                    .slice(0, 2)
+                                    .map((i) => (
+                                      <span
+                                        key={i.id}
+                                        className="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-200"
+                                      >
+                                        TRIPLETA #{i.animal_number}
+                                        {Array.isArray(i.hits) && i.hits.length > 0 && (
+                                          <span className="text-emerald-300">
+                                            ({i.hits.length}/{i.selections?.length})
+                                          </span>
+                                        )}
+                                      </span>
+                                    ))}
+                                </div>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5 text-right font-mono font-semibold text-white tabular-nums">
+                            {formatMoney(t.total_amount, t.currency)}
+                          </td>
+                          <td className="px-4 py-3.5 text-right font-mono font-bold text-emerald-300 tabular-nums">
+                            {t.total_prize > 0 ? formatMoney(t.total_prize, t.currency) : '—'}
+                          </td>
+                          <td className={`px-4 py-3.5 ${STATUS_TEXT_COLOR[t.status]}`}>
+                            <div>{STATUS_LABELS[t.status]}</div>
+                            {t.paid_at && (
+                              <div className="font-mono text-[10px] font-normal text-slate-400">
+                                {t.paid_at.slice(0, 16)}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-4 py-3.5 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedTicket(t)}
+                                className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-white/[0.06] px-2.5 py-1 font-medium text-slate-200 transition-colors hover:bg-white/[0.12] hover:text-white whitespace-nowrap shrink-0"
+                              >
+                                <Eye className="h-3.5 w-3.5" />
+                                Ver
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onPrintTicket(t)}
+                                className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-white/[0.06] px-2.5 py-1 font-medium text-slate-200 transition-colors hover:bg-white/[0.12] hover:text-white whitespace-nowrap shrink-0"
+                              >
+                                <Printer className="h-3.5 w-3.5" />
+                                Imprimir
+                              </button>
+                              {t.status === 'premiado' && permissions.act_pagar_ticket && (
+                                <button
+                                  type="button"
+                                  onClick={() => handlePayTicket(t)}
+                                  className="btn-emerald inline-flex items-center gap-1 rounded-md border border-emerald-400/30 px-2.5 py-1 font-semibold text-white whitespace-nowrap shrink-0"
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  Pagar
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                <span className="font-mono tabular-nums">
+                  Página {ticketPage + 1} · {filteredTickets.length} ticket(s) mostrados (máx. {TICKETS_PAGE_SIZE} por página)
+                </span>
+                <div className="inline-flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={loading || ticketPage === 0}
+                    onClick={() => void loadData(Math.max(0, ticketPage - 1))}
+                    className="rounded-lg border border-white/15 bg-white/[0.05] px-3 py-1.5 font-semibold text-slate-200 transition-colors hover:bg-white/[0.1] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Anterior
+                  </button>
+                  <button
+                    type="button"
+                    disabled={loading || tickets.length < TICKETS_PAGE_SIZE}
+                    onClick={() => void loadData(ticketPage + 1)}
+                    className="rounded-lg border border-white/15 bg-white/[0.05] px-3 py-1.5 font-semibold text-slate-200 transition-colors hover:bg-white/[0.1] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Siguiente
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
         </div>
       )}
 
