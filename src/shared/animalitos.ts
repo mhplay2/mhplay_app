@@ -39,6 +39,7 @@ export interface HierarchyNode {
   rif?: string | null;
   direccion_fiscal?: string | null;
   telefono_contacto?: string | null;
+  premiacion_bloqueada?: boolean;
   created_at: string;
 }
 
@@ -561,6 +562,7 @@ export interface MasterSuperbanca {
   credit_limit: number;
   currency: string;
   active: boolean;
+  premiacion_bloqueada?: boolean;
   comision_animalitos?: number;
   cupo_animalitos?: number;
   comision_triples?: number;

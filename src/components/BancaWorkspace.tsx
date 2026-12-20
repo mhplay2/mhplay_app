@@ -146,6 +146,8 @@ export const BancaWorkspace: React.FC<BancaWorkspaceProps> = ({
   onPrintTicket,
   onLogout,
 }) => {
+  const canAccessPremiacion =
+    permissions.mod_premiacion && !Boolean(currentUser.premiacion_bloqueada);
   const initialRoute = HASH_TO_ROUTE[window.location.hash];
   const sanitizeLevel = useCallback(
     (lvl?: HierarchyLevelFilter): HierarchyLevelFilter =>
@@ -153,7 +155,12 @@ export const BancaWorkspace: React.FC<BancaWorkspaceProps> = ({
     [currentUser.role]
   );
 
-  const [activeView, setActiveView] = useState<BancaView>(initialRoute?.view ?? 'jerarquia');
+  const [activeView, setActiveView] = useState<BancaView>(() => {
+    if (initialRoute?.view === 'premiacion' && !canAccessPremiacion) {
+      return permissions.mod_jerarquia ? 'jerarquia' : permissions.mod_reportes ? 'reportes' : 'jerarquia';
+    }
+    return initialRoute?.view ?? 'jerarquia';
+  });
   const [activeLevelFilter, setActiveLevelFilter] = useState<HierarchyLevelFilter>(() =>
     initialRoute?.levelFilter &&
     isHierarchyLevelAllowedForRole(initialRoute.levelFilter, currentUser.role)
@@ -210,6 +217,14 @@ export const BancaWorkspace: React.FC<BancaWorkspaceProps> = ({
     const onHashChange = () => {
       const parsed = HASH_TO_ROUTE[window.location.hash];
       if (!parsed) return;
+      if (parsed.view === 'premiacion' && !canAccessPremiacion) {
+        if (permissions.mod_jerarquia) {
+          navigateToView('jerarquia', undefined, activeLevelFilter);
+        } else if (permissions.mod_reportes) {
+          navigateToView('reportes', 'ventas_general');
+        }
+        return;
+      }
       setActiveView(parsed.view);
       if (parsed.view === 'jerarquia') {
         setActiveLevelFilter(sanitizeLevel(parsed.levelFilter));
@@ -220,9 +235,23 @@ export const BancaWorkspace: React.FC<BancaWorkspaceProps> = ({
         setReportsMenuOpen(true);
       }
     };
+    if (!canAccessPremiacion && window.location.hash === '#/premiacion') {
+      if (permissions.mod_jerarquia) {
+        navigateToView('jerarquia', undefined, activeLevelFilter);
+      } else if (permissions.mod_reportes) {
+        navigateToView('reportes', 'ventas_general');
+      }
+    }
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, [sanitizeLevel]);
+  }, [
+    sanitizeLevel,
+    canAccessPremiacion,
+    permissions.mod_jerarquia,
+    permissions.mod_reportes,
+    activeLevelFilter,
+    navigateToView,
+  ]);
 
   const visibleTopItems = useMemo(() => {
     const items: {
@@ -235,7 +264,7 @@ export const BancaWorkspace: React.FC<BancaWorkspaceProps> = ({
         id: 'premiacion',
         label: 'Premiación',
         icon: <Award className="h-4 w-4 shrink-0" />,
-        visible: permissions.mod_premiacion,
+        visible: canAccessPremiacion,
       },
       {
         id: 'productos',
@@ -247,7 +276,7 @@ export const BancaWorkspace: React.FC<BancaWorkspaceProps> = ({
       },
     ];
     return items.filter((item) => item.visible);
-  }, [permissions.mod_premiacion, permissions.mod_productos, currentUser.role]);
+  }, [canAccessPremiacion, permissions.mod_productos, currentUser.role]);
   const hasAnyVisibleModule =
     permissions.mod_jerarquia || visibleTopItems.length > 0 || permissions.mod_reportes;
 
@@ -647,7 +676,7 @@ export const BancaWorkspace: React.FC<BancaWorkspaceProps> = ({
                 />
               )}
 
-              {activeView === 'premiacion' && permissions.mod_premiacion && (
+              {activeView === 'premiacion' && canAccessPremiacion && (
                 <PremiacionPanel
                   products={products}
                   userRole={currentUser.role}

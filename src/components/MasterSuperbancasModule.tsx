@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useState} from 'react';
-import {Building2, Edit3, PackageCheck, Plus, RefreshCw, X} from 'lucide-react';
+import {Award, Building2, Edit3, Lock, PackageCheck, Plus, RefreshCw, X} from 'lucide-react';
 import {api} from '../lib/api';
 import {
   formatMoney,
@@ -57,7 +57,9 @@ export const MasterSuperbancasModule: React.FC<MasterSuperbancasModuleProps> = (
     getDefaultGameTypeConfigForRole('superbanca')
   );
   const [editFiscal, setEditFiscal] = useState<FiscalFormValues>(EMPTY_FISCAL_FORM);
+  const [editPremiacionBloqueada, setEditPremiacionBloqueada] = useState(false);
   const [editSaving, setEditSaving] = useState(false);
+  const [togglingPremiacionId, setTogglingPremiacionId] = useState<number | null>(null);
 
   const [msg, setMsg] = useState<{type: 'ok' | 'err'; text: string} | null>(null);
 
@@ -169,6 +171,7 @@ export const MasterSuperbancasModule: React.FC<MasterSuperbancasModuleProps> = (
       direccion_fiscal: sb.direccion_fiscal ?? '',
       telefono_contacto: sb.telefono_contacto ?? '',
     });
+    setEditPremiacionBloqueada(Boolean(sb.premiacion_bloqueada));
     setMsg(null);
   };
 
@@ -202,6 +205,12 @@ export const MasterSuperbancasModule: React.FC<MasterSuperbancasModuleProps> = (
         direccion_fiscal: editFiscal.direccion_fiscal.trim(),
         telefono_contacto: editFiscal.telefono_contacto.trim(),
       });
+      if (Boolean(editingSb.premiacion_bloqueada) !== editPremiacionBloqueada) {
+        await api.masterSetSuperbancaPremiacionBloqueada(
+          editingSb.usuario_id,
+          editPremiacionBloqueada
+        );
+      }
       setMsg({
         type: 'ok',
         text: `Superbanca "${editName.trim()}" actualizada correctamente.`,
@@ -228,6 +237,35 @@ export const MasterSuperbancasModule: React.FC<MasterSuperbancasModuleProps> = (
         type: 'err',
         text: err instanceof Error ? err.message : 'Error cambiando el estado de la Superbanca.',
       });
+    }
+  };
+
+  const handleTogglePremiacion = async (sb: MasterSuperbanca) => {
+    const nextBlocked = !Boolean(sb.premiacion_bloqueada);
+    setMsg(null);
+    setTogglingPremiacionId(sb.usuario_id);
+    try {
+      await api.masterSetSuperbancaPremiacionBloqueada(sb.usuario_id, nextBlocked);
+      setMsg({
+        type: 'ok',
+        text: nextBlocked
+          ? `Premiación bloqueada para "${sb.name}". Sus usuarios de Banca ya no verán Premiación ni podrán acceder a /#/premiacion ni a su API.`
+          : `Premiación habilitada nuevamente para "${sb.name}".`,
+      });
+      if (editingSb?.usuario_id === sb.usuario_id) {
+        setEditPremiacionBloqueada(nextBlocked);
+      }
+      await Promise.all([loadSuperbancas(), onRefreshWorkspace()]);
+    } catch (err) {
+      setMsg({
+        type: 'err',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Error cambiando el bloqueo de Premiación de la Superbanca.',
+      });
+    } finally {
+      setTogglingPremiacionId(null);
     }
   };
 
@@ -453,6 +491,25 @@ export const MasterSuperbancasModule: React.FC<MasterSuperbancasModuleProps> = (
             </div>
           </div>
 
+          <div className="rounded-lg border border-white/10 bg-[#0b131b]/70 p-3.5">
+            <label className="flex cursor-pointer items-start gap-2.5">
+              <input
+                type="checkbox"
+                checked={editPremiacionBloqueada}
+                onChange={(e) => setEditPremiacionBloqueada(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-white/20 bg-[#0b131b] text-rose-500 focus:ring-rose-400"
+              />
+              <div>
+                <div className="text-xs font-semibold text-white">
+                  Bloquear módulo de Premiación para esta Superbanca
+                </div>
+                <p className="mt-0.5 text-[11px] text-slate-400">
+                  Oculta Premiación del menú lateral y bloquea /#/premiacion y su API para todos los usuarios de Banca de esta Superbanca. Reportes, Resultados y Red Jerárquica siguen funcionando normalmente.
+                </p>
+              </div>
+            </label>
+          </div>
+
           <GameTypeConfigSection value={editGameConfig} onChange={setEditGameConfig} compact />
 
           <FiscalDataAccordion value={editFiscal} onChange={setEditFiscal} />
@@ -494,6 +551,7 @@ export const MasterSuperbancasModule: React.FC<MasterSuperbancasModuleProps> = (
               <th className="px-4 py-3 text-right">Límite Global</th>
               <th className="px-4 py-3 text-right">Comisión / Cupos Base</th>
               <th className="px-4 py-3 text-right">Estructura Subordinada</th>
+              <th className="px-4 py-3">Premiación</th>
               <th className="px-4 py-3">Estado</th>
               <th className="px-4 py-3 text-right">Acciones</th>
             </tr>
@@ -501,7 +559,7 @@ export const MasterSuperbancasModule: React.FC<MasterSuperbancasModuleProps> = (
           <tbody className="divide-y divide-white/[0.06]">
             {superbancas.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
+                <td colSpan={9} className="px-4 py-8 text-center text-slate-400">
                   No hay Superbancas registradas.
                 </td>
               </tr>
@@ -550,6 +608,30 @@ export const MasterSuperbancasModule: React.FC<MasterSuperbancasModuleProps> = (
                   </td>
                   <td className="px-4 py-3 text-right font-mono text-[11px] text-slate-300 tabular-nums">
                     {sb.bancas_count} Bancas · {sb.listeros_count} Listeros · {sb.agencias_count} Agencias
+                  </td>
+                  <td className="px-4 py-3">
+                    <button
+                      type="button"
+                      disabled={togglingPremiacionId === sb.usuario_id}
+                      onClick={() => handleTogglePremiacion(sb)}
+                      title={
+                        sb.premiacion_bloqueada
+                          ? 'Premiación bloqueada para esta Superbanca. Clic para habilitar.'
+                          : 'Premiación permitida para esta Superbanca. Clic para bloquear.'
+                      }
+                      className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 ${
+                        sb.premiacion_bloqueada
+                          ? 'border-rose-400/35 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25'
+                          : 'border-emerald-400/30 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                      }`}
+                    >
+                      {sb.premiacion_bloqueada ? (
+                        <Lock className="h-3 w-3" />
+                      ) : (
+                        <Award className="h-3 w-3" />
+                      )}
+                      {sb.premiacion_bloqueada ? 'Bloqueada' : 'Permitida'}
+                    </button>
                   </td>
                   <td className="px-4 py-3">
                     <button

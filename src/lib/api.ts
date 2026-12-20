@@ -1018,6 +1018,19 @@ export const api = {
     return res;
   },
 
+  masterSetSuperbancaPremiacionBloqueada: async (usuarioId: number, bloqueada: boolean) => {
+    const res = await rpc<{ok: boolean; usuario_id: number; premiacion_bloqueada: boolean}>(
+      'mhplay_master_set_superbanca_premiacion_bloqueada',
+      {
+        p_usuario_id: usuarioId,
+        p_bloqueada: bloqueada,
+      }
+    );
+    clearApiStaticCache('hierarchy');
+    clearApiStaticCache('permissions');
+    return res;
+  },
+
   masterGetSuperbancaProducts: (superbancaId?: number) =>
     rpc<MasterSuperbancaProductsResponse>('mhplay_master_get_superbanca_products', {
       p_superbanca_id: superbancaId ?? null,
