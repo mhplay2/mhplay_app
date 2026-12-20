@@ -37,7 +37,13 @@ import {
   TopeJugada,
 } from '../shared/animalitos';
 import {invalidateProductCache} from './productCache';
-import {getAuthToken, setAuthToken, supabase} from './supabase';
+import {
+  friendlyNetworkErrorMessage,
+  getAuthToken,
+  isTransientNetworkMessage,
+  setAuthToken,
+  supabase,
+} from './supabase';
 
 export {getAuthToken, setAuthToken};
 
@@ -170,6 +176,9 @@ async function rpc<T>(fnName: string, params?: Record<string, unknown>): Promise
         ? 'Falta ejecutar el script SQL 010_mhplay_corporate_config_bulk.sql en el SQL Editor de tu proyecto Supabase.'
         : 'Falta ejecutar el script SQL 001_mhplay_schema.sql en el SQL Editor de tu proyecto Supabase.';
       throw new SchemaNotMigratedError(hint);
+    }
+    if (isTransientNetworkMessage(msg)) {
+      throw new Error(friendlyNetworkErrorMessage(msg.toLowerCase().includes('tiempo de espera')));
     }
     throw new Error(msg);
   }
