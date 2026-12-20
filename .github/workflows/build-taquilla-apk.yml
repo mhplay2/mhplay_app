@@ -8,6 +8,7 @@ on:
       - 'android-native/**'
       - 'scripts/prepare-android-web.mjs'
       - 'taquilla.html'
+      - 'public/assets/aistudio/image_ddb9b366.png'
       - '.github/workflows/build-taquilla-apk.yml'
 
 permissions:
@@ -82,6 +83,13 @@ jobs:
             gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${rn}`);
             gradle = gradle.replace(/versionName\s+"[^"]+"/, `versionName "1.0.${rn}"`);
             fs.writeFileSync(gradlePath, gradle, "utf8");
+
+            const bgXmlPath = "android/app/src/main/res/values/ic_launcher_background.xml";
+            fs.writeFileSync(
+              bgXmlPath,
+              `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#000000</color>\n</resources>\n`,
+              "utf8"
+            );
           '
 
           if [ -f public/assets/aistudio/image_ddb9b366.png ]; then
@@ -89,27 +97,71 @@ jobs:
           else
             SRC_ICON="public/pwa-512x512.png"
           fi
-          python3 - <<PYEOF || true
+          echo "Usando icono fuente: $SRC_ICON"
+          python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
+          SRC_ICON="$SRC_ICON" python3 - <<'PYEOF'
+          import glob
           import os
-          try:
-              from PIL import Image
-          except ImportError:
-              raise SystemExit(0)
-          src = Image.open("${SRC_ICON}").convert("RGBA")
-          sizes = {
+          from PIL import Image, ImageDraw
+
+          RESAMPLE = getattr(Image, "Resampling", Image).LANCZOS
+          src = Image.open(os.environ["SRC_ICON"]).convert("RGBA")
+          bg = (0, 0, 0, 255)
+
+          mask = src.convert("RGB").convert("L").point(lambda v: 255 if v > 12 else 0)
+          bbox = mask.getbbox()
+          logo = src.crop(bbox) if bbox else src
+
+          def fit_centered(canvas_size, target_ratio, circular=False):
+              w, h = canvas_size
+              canvas = Image.new("RGBA", (w, h), bg)
+              limit = int(min(w, h) * target_ratio)
+              lw, lh = logo.size
+              scale = min(limit / lw, limit / lh)
+              nw = max(1, int(round(lw * scale)))
+              nh = max(1, int(round(lh * scale)))
+              resized = logo.resize((nw, nh), RESAMPLE)
+              canvas.paste(resized, ((w - nw) // 2, (h - nh) // 2), resized)
+              if circular:
+                  circle_mask = Image.new("L", (w, h), 0)
+                  ImageDraw.Draw(circle_mask).ellipse((0, 0, w - 1, h - 1), fill=255)
+                  out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+                  out.paste(canvas, (0, 0), circle_mask)
+                  return out
+              return canvas
+
+          legacy_sizes = {
               "mipmap-mdpi": 48,
               "mipmap-hdpi": 72,
               "mipmap-xhdpi": 96,
               "mipmap-xxhdpi": 144,
               "mipmap-xxxhdpi": 192,
           }
-          for folder, sz in sizes.items():
+          adaptive_sizes = {
+              "mipmap-mdpi": 108,
+              "mipmap-hdpi": 162,
+              "mipmap-xhdpi": 216,
+              "mipmap-xxhdpi": 324,
+              "mipmap-xxxhdpi": 432,
+          }
+
+          for folder, sz in legacy_sizes.items():
               out_dir = os.path.join("android/app/src/main/res", folder)
-              if not os.path.isdir(out_dir):
-                  continue
-              resized = src.resize((sz, sz), Image.LANCZOS)
-              for name in ("ic_launcher.png", "ic_launcher_round.png", "ic_launcher_foreground.png"):
-                  resized.save(os.path.join(out_dir, name))
+              os.makedirs(out_dir, exist_ok=True)
+              fit_centered((sz, sz), 0.80).save(os.path.join(out_dir, "ic_launcher.png"))
+              fit_centered((sz, sz), 0.72, circular=True).save(os.path.join(out_dir, "ic_launcher_round.png"))
+
+          for folder, sz in adaptive_sizes.items():
+              out_dir = os.path.join("android/app/src/main/res", folder)
+              os.makedirs(out_dir, exist_ok=True)
+              fit_centered((sz, sz), 0.58).save(os.path.join(out_dir, "ic_launcher_foreground.png"))
+
+          for splash_path in glob.glob("android/app/src/main/res/drawable*/splash.png"):
+              with Image.open(splash_path) as existing:
+                  sz = existing.size
+              fit_centered(sz, 0.40).save(splash_path)
+
+          print("Iconos y splash screens de MHplay generados correctamente.")
           PYEOF
 
       - name: Sincronizar Capacitor Android
